@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/models.dart';
 import '../providers/providers.dart';
 import '../theme.dart';
+import 'cwcloud_signup.dart';
 import 'multi_select.dart';
 
 /// The member's connections to a language model, and who else may spend them.
@@ -67,11 +68,14 @@ class AiConnectionsSection extends ConsumerWidget {
               const SizedBox(height: 8),
               Align(
                 alignment: AlignmentDirectional.centerStart,
-                child: FilledButton.icon(
-                  onPressed: () => _edit(context, ref, null),
-                  icon: const Icon(Icons.add),
-                  label: Text(t('ai.addConnection')),
-                ),
+                child: Wrap(spacing: 8, runSpacing: 8, children: [
+                  FilledButton.icon(
+                    onPressed: () => _edit(context, ref, null),
+                    icon: const Icon(Icons.add),
+                    label: Text(t('ai.addConnection')),
+                  ),
+                  const CwcloudSignupButton(),
+                ]),
               ),
             ]);
             },
@@ -252,7 +256,9 @@ class _ConnectionFormState extends ConsumerState<_ConnectionForm> {
     _maxTokens = TextEditingController(
       text: (connection?.maxTokens ?? 0) > 0 ? '${connection!.maxTokens}' : '',
     );
-    _provider = connection?.provider ?? 'mistral';
+    // A new connection starts on the catalogue's first provider (CWCloud);
+    // _loadProviders confirms it from the server's own order.
+    _provider = connection?.provider ?? 'cwcloud';
     _loadProviders();
   }
 
@@ -261,7 +267,12 @@ class _ConnectionFormState extends ConsumerState<_ConnectionForm> {
   Future<void> _loadProviders() async {
     try {
       final providers = await ref.read(apiProvider).aiProviders();
-      if (mounted) setState(() => _providers = providers);
+      if (mounted) {
+        setState(() {
+          _providers = providers;
+          if (widget.connection == null && providers.isNotEmpty) _provider = providers.first.name;
+        });
+      }
     } catch (_) {
       // Left empty on purpose.
     }
@@ -363,6 +374,10 @@ class _ConnectionFormState extends ConsumerState<_ConnectionForm> {
           ),
           const SizedBox(height: 12),
           DropdownButtonFormField<String>(
+            // Re-created once the catalogue arrives, so a new connection shows
+            // the provider it was moved to (the first one) rather than the
+            // placeholder it started on.
+            key: ValueKey('provider-${_providers.isEmpty}'),
             initialValue: _provider,
             decoration: InputDecoration(
               labelText: t('ai.providerLabel'),
@@ -373,6 +388,11 @@ class _ConnectionFormState extends ConsumerState<_ConnectionForm> {
                 DropdownMenuItem(value: provider.name, child: Text(provider.label)),
             ],
             onChanged: (value) => value == null ? null : _pickProvider(value),
+          ),
+          const SizedBox(height: 4),
+          const Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: CwcloudSignupButton(),
           ),
           const SizedBox(height: 12),
           TextField(

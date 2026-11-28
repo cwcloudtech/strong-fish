@@ -112,6 +112,7 @@ failing a registration. Two more knobs are worth knowing:
 | `SF_MOBILE_URL_PATTERN` | Where the Android build is published; `{version}` is substituted, and a path is resolved against `SF_UI_URL`. Blank hides the download entry rather than offering a dead link. |
 | `SF_GIT_REPO_URL` | The sources link shown on the signed-out screens. |
 | `SF_OTEL_ENDPOINT` | The collector traces, logs and metrics are pushed to. Blank disables export; logs and `/v1/metrics` are unaffected. |
+| `SF_CWCLOUD_CONSOLE_URL` | The CWCloud console root (default `https://console.cwcloud.tech`); "Create a CWCloud account" links to its `/signup`. |
 | `SF_DOC_URL` / `SF_ABOUT_URL` | The wiki's root, and the About page inside it. Both are linked from the app rather than rendered by it. |
 
 ### Running the pieces separately

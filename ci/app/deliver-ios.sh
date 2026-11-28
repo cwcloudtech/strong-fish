@@ -264,6 +264,7 @@ PLIST
 flutter build ipa --release \
   --dart-define=SF_UPDATE_URL="https://api.strong-fish.com" \
   --dart-define=SF_DOWNLOAD_URL="https://www.strong-fish.com" \
+  --dart-define=SF_CWCLOUD_CONSOLE_URL="${SF_CWCLOUD_CONSOLE_URL:-https://console.cwcloud.tech}" \
   --export-options-plist="${EXPORT_PLIST}"
 
 popd >/dev/null

@@ -50,6 +50,9 @@ WORKDIR /app
 # which package this device installs.
 ARG SF_UPDATE_URL=https://api.strong-fish.com
 ARG SF_DOWNLOAD_URL=https://www.strong-fish.com
+# The CWCloud console root the AI screens link to (<it>/signup) when the API
+# does not serve one; the API's SF_CWCLOUD_CONSOLE_URL wins at runtime.
+ARG SF_CWCLOUD_CONSOLE_URL=https://console.cwcloud.tech
 
 COPY sf-mobile/ ./
 COPY VERSION ./VERSION
@@ -69,7 +72,8 @@ RUN --mount=type=secret,id=mobile_keystore,target=/run/secrets/mobile_keystore.j
     if [ -s /run/secrets/mobile_keystore.jks ]; then export MOBILE_KEYSTORE_PATH=/run/secrets/mobile_keystore.jks; fi && \
     flutter build apk --release \
       --dart-define=SF_UPDATE_URL="${SF_UPDATE_URL}" \
-      --dart-define=SF_DOWNLOAD_URL="${SF_DOWNLOAD_URL}" && \
+      --dart-define=SF_DOWNLOAD_URL="${SF_DOWNLOAD_URL}" \
+      --dart-define=SF_CWCLOUD_CONSOLE_URL="${SF_CWCLOUD_CONSOLE_URL}" && \
     mv /app/build/app/outputs/flutter-apk/app-release.apk "/app/build/app/outputs/flutter-apk/strong-fish-v${VERSION}.apk"
 
 # Stage api run

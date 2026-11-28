@@ -26,6 +26,9 @@ echo "SF_API_URL=${SF_API_URL}" > .env.sf.ui
 echo "SF_UI_URL=${SF_UI_URL}" >> .env.sf.ui
 echo "SF_MAX_IMAGE_SIZE=${SF_MAX_IMAGE_SIZE}" >> .env.sf.ui
 echo "SF_GIT_REPO_URL=${SF_GIT_REPO_URL}" >> .env.sf.ui
+# Substituted into the bundle's ${SF_CWCLOUD_CONSOLE_URL} placeholder at
+# container start (the API gets it through the SF_ sweep above as well).
+echo "SF_CWCLOUD_CONSOLE_URL=${SF_CWCLOUD_CONSOLE_URL}" >> .env.sf.ui
 
 docker ps -a | grep -i sf | awk '{system ("docker rm -f "$1)}' || :
 docker login "${CI_REGISTRY}" --username "${CI_REGISTRY_USER}" --password "${CI_REGISTRY_PASSWORD}"

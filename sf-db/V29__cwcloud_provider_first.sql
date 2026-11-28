@@ -1,0 +1,12 @@
+-- CWCloud first in the provider picker.
+--
+-- Its own migration rather than an edit to V28: that one has shipped, and
+-- Flyway checksums every applied file, so a deployment that already ran it
+-- would refuse to start.
+--
+-- The picker lists the catalogue ORDER BY position, name, and the add form
+-- preselects the first row - so moving CWCloud to position 0 (the others keep
+-- 1..6) makes it both the top entry and the default choice for a new
+-- connection. Nothing else about the row changes: same name, same format,
+-- same address, so existing connections behave exactly as before.
+UPDATE ai_providers SET position = 0, updated_at = now() WHERE name = 'cwcloud';

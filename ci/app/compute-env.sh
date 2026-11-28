@@ -10,6 +10,9 @@ export SF_UI_URL="https://www.strong-fish.com"
 export SF_DOC_URL="https://doc.strong-fish.com"
 export SF_ABOUT_URL="https://doc.strong-fish.com/docs/about"
 export SF_GIT_REPO_URL="https://gitlab.cwcloud.tech/oss/strong-fish"
+# The CWCloud console root; the AI subscriptions screens link to <it>/signup.
+# Overridable from the runner (a CI/CD variable of the same name wins).
+export SF_CWCLOUD_CONSOLE_URL="${SF_CWCLOUD_CONSOLE_URL:-https://console.cwcloud.tech}"
 export SF_CORS_ENABLED="off"
 export SF_MAX_IMAGE_SIZE="2097152"
 export SF_ACTIVATION_MODE="email"

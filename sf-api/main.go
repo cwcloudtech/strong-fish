@@ -276,7 +276,8 @@ func main() {
 		Config: handlers.NewConfigHandler(oidc.Names(providers), cfg.ActivationMode,
 			cfg.PlateIncrement, cfg.MaxImageSize, cfg.MaxVideoSize, cfg.MaxAudioSize,
 			cfg.Version, contactClient.Configured(),
-			cfg.APIBaseURL, cfg.UIBaseURL, cfg.MobileURLPattern, cfg.AboutURL, cfg.DocURL),
+			cfg.APIBaseURL, cfg.UIBaseURL, cfg.MobileURLPattern, cfg.AboutURL, cfg.DocURL).
+			WithCWCloudConsoleURL(cfg.CWCloudConsoleURL),
 		Contact: handlers.NewContactHandler(contactClient),
 		ApiKey:  handlers.NewApiKeyHandler(apiKeyStore),
 		// The JWT secret signs the playback links too: both say "this app

@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
 import { toast } from "react-toastify";
 import { FiCheck, FiEdit2, FiLink, FiPlus, FiSend, FiTrash2, FiX } from "react-icons/fi";
 
@@ -10,6 +9,7 @@ import useToastError from "../../utils/useToast";
 import AskButton from "../../components/ai/AskButton";
 import ShareButtons from "../../components/common/ShareButtons";
 import { ConfirmModal } from "../../components/common/Modal";
+import NoAiSubscriptionModal from "../../components/ai/NoAiSubscriptionModal";
 import downloadBlob from "../../utils/downloadBlob";
 import longDate from "../../utils/longDate";
 import toastOptions from "../../utils/toastOptions";
@@ -32,7 +32,9 @@ export default function Coach() {
   const [current, setCurrent] = useState(null);
   const [question, setQuestion] = useState("");
   const [asking, setAsking] = useState(false);
-  const [error, setError] = useState(null);
+  // Open when a question cannot go anywhere: the member has no subscription
+  // (none of their own, none shared with them), or the API said so.
+  const [noSubscription, setNoSubscription] = useState(false);
   // The subscriptions this member may spend, and which one the next question
   // goes through. A picker only matters to somebody with more than one - a
   // coach's key beside their own - so with one it is simply not drawn.
@@ -41,6 +43,9 @@ export default function Coach() {
   // thread can run on two keys, so the choice belongs to the message rather
   // than to the conversation.
   const [connections, setConnections] = useState([]);
+  // Whether the list above is the real one: until it arrives, an empty list
+  // means "not known yet", not "none", and the API is left to decide.
+  const [connectionsLoaded, setConnectionsLoaded] = useState(false);
   // Which threads the member has ticked, for deleting several at once.
   const [picked, setPicked] = useState([]);
   const [exporting, setExporting] = useState(false);
@@ -62,7 +67,10 @@ export default function Coach() {
     loadList();
     aiApi
       .connections()
-      .then(setConnections)
+      .then((list) => {
+        setConnections(list || []);
+        setConnectionsLoaded(true);
+      })
       .catch(() => setConnections([]));
   }, [loadList]);
 
@@ -73,7 +81,6 @@ export default function Coach() {
   }, [current, asking]);
 
   const open = async (conversationId) => {
-    setError(null);
     try {
       setCurrent(await aiApi.conversation(conversationId));
     } catch (err) {
@@ -84,9 +91,14 @@ export default function Coach() {
   const ask = async (connectionId) => {
     const text = question.trim();
     if (!text || asking) return;
+    // Nothing to spend: say so and point at the fix, rather than sending a
+    // question that can only come back as an error. The text stays in the box.
+    if (connectionsLoaded && connections.length === 0) {
+      setNoSubscription(true);
+      return;
+    }
 
     setAsking(true);
-    setError(null);
     // Shown immediately, with the answer blank: the model takes seconds, and
     // a composer that empties with nothing in its place reads as a failure.
     const pending = { id: "pending", question: text, answer: "" };
@@ -101,11 +113,14 @@ export default function Coach() {
       setCurrent(await aiApi.conversation(answer.conversationId));
       loadList();
     } catch (err) {
-      // Only the "nothing connected yet" case stays on the page: it is a
-      // state rather than an incident, and it carries the link that fixes
-      // it. Everything else is a toast, so it is not said twice.
-      setError(err?.response?.data?.i18n_code === "errors.aiNotConfigured" ? err : null);
-      toastError(err);
+      // The "nothing connected yet" case is the same dialog as above: it is a
+      // state rather than an incident, and it carries the links that fix it.
+      // Everything else is a toast.
+      if (err?.response?.data?.i18n_code === "errors.aiNotConfigured") {
+        setNoSubscription(true);
+      } else {
+        toastError(err);
+      }
       // The question goes back in the box rather than being lost with the
       // turn that never happened.
       setQuestion(text);
@@ -213,18 +228,9 @@ export default function Coach() {
         </button>
       </div>
 
-      {/* Nothing connected: the page is useless until it is, and the member
-          is one click from the screen that fixes it. */}
-      {error ? (
-        <div className="sf-notice sf-notice-warning">
-          <div className="sf-row-between">
-            <span>{t("errors.aiNotConfigured")}</span>
-            <Link className="sf-button sf-button-sm" to="/dashboard/settings">
-              {t("ai.connectOne")}
-            </Link>
-          </div>
-        </div>
-      ) : null}
+      {/* Nothing connected: the member is one click from the screen that
+          fixes it, or from a CWCloud account to subscribe with. */}
+      {noSubscription ? <NoAiSubscriptionModal onClose={() => setNoSubscription(false)} /> : null}
 
       {/* One dialog for both: deleting one conversation and deleting the
           history are the same act at two scales, and they should read the

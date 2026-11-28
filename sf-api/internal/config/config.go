@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 
 	"strong-fish-api/internal/models"
@@ -103,6 +104,10 @@ type Config struct {
 	AboutURL string
 	// DocURL is the wiki's own root, linked from the sidebar.
 	DocURL string
+	// CWCloudConsoleURL is the CWCloud console's root. The AI subscriptions
+	// screens link to its /signup page ("Create a CWCloud account") so a
+	// member without a CWCloud key is one click from getting one.
+	CWCloudConsoleURL string
 	// IpinfoToken is the optional ipinfo.io API token the geo enricher uses as
 	// its fallback provider; ip-api (tried first) needs none, so this is blank
 	// in most deployments.
@@ -273,8 +278,10 @@ func Load() Config {
 		OTELProto:                utils.GetEnv("SF_OTEL_PROTO", "otlp/grpc"),
 		AboutURL:                 utils.GetEnv("SF_ABOUT_URL", "https://doc.strong-fish.com/docs/about"),
 		DocURL:                   utils.GetEnv("SF_DOC_URL", "https://doc.strong-fish.com"),
-		IpinfoToken:              os.Getenv("SF_IPINFO_TOKEN"),
-		DiscordToken:             os.Getenv("DISCORD_TOKEN"),
+		CWCloudConsoleURL: strings.TrimRight(
+			utils.GetEnv("SF_CWCLOUD_CONSOLE_URL", "https://console.cwcloud.tech"), "/"),
+		IpinfoToken:  os.Getenv("SF_IPINFO_TOKEN"),
+		DiscordToken: os.Getenv("DISCORD_TOKEN"),
 	}
 }
 

@@ -8,6 +8,8 @@ import '../providers/providers.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/ai_ask_button.dart';
+import '../widgets/cwcloud_signup.dart';
+import '../api/api_exception.dart';
 import '../widgets/export_menu.dart';
 import '../widgets/long_date.dart';
 import '../widgets/markdown_text.dart';
@@ -247,6 +249,13 @@ class _AiThreadScreenState extends ConsumerState<AiThreadScreen> {
   Future<void> _ask(String connectionId) async {
     final question = _controller.text.trim();
     if (question.isEmpty || _asking) return;
+    // Nothing to spend: say so and point at the fix rather than sending a
+    // question that can only come back as an error. The text stays put.
+    final known = ref.read(aiConnectionsProvider);
+    if (known.hasValue && (known.valueOrNull ?? const []).isEmpty) {
+      await showNoAiSubscriptionDialog(context, ref);
+      return;
+    }
 
     setState(() {
       _asking = true;
@@ -261,13 +270,16 @@ class _AiThreadScreenState extends ConsumerState<AiThreadScreen> {
           conversationId: _conversation?.id ?? '', connectionId: connectionId);
       await _load(answer['conversationId']?.toString() ?? _conversation?.id ?? '');
     } catch (error) {
+      final notConfigured = asApiException(error).i18nCode == 'errors.aiNotConfigured';
       if (mounted) {
         setState(() {
-          _error = ref.read(tErrorProvider)(error);
+          // "Nothing connected" is the dialog below, not a line of red.
+          _error = notConfigured ? '' : ref.read(tErrorProvider)(error);
           // The question goes back in the box rather than being lost with
           // the turn that never happened.
           _controller.text = question;
         });
+        if (notConfigured) await showNoAiSubscriptionDialog(context, ref);
       }
     } finally {
       if (mounted) {

@@ -1,11 +1,21 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useLocation } from "react-router-dom";
 import { toast } from "react-toastify";
-import { FiArrowDown, FiArrowUp, FiEdit2, FiPlus, FiTrash2, FiUsers } from "react-icons/fi";
+import {
+  FiArrowDown,
+  FiArrowUp,
+  FiEdit2,
+  FiExternalLink,
+  FiPlus,
+  FiTrash2,
+  FiUsers,
+} from "react-icons/fi";
 
 import AutocompleteInput from "../common/AutocompleteInput";
 import MultiSelect from "../common/MultiSelect";
 import Select from "../common/Select";
 import toastOptions from "../../utils/toastOptions";
+import { cwcloudSignupUrl } from "../../utils/cwcloudUrl";
 import { ai as aiApi, search as searchApi } from "../../api/services";
 import useToastError from "../../utils/useToast";
 import { ErrorMessage } from "../common/Feedback";
@@ -32,6 +42,10 @@ export default function AiConnections() {
   // account you are editing.
   const [editing, setEditing] = useState(null);
   const [sharing, setSharing] = useState(null);
+  // Arriving from the assistant's "no subscription" dialog lands on
+  // #ai-subscriptions: once the card has rendered, bring it into view.
+  const location = useLocation();
+  const card = useRef(null);
 
   const load = useCallback(async () => {
     try {
@@ -45,6 +59,12 @@ export default function AiConnections() {
     load();
     aiApi.providers().then(setProviders).catch(() => setProviders([]));
   }, [load]);
+
+  useEffect(() => {
+    if (connections && location.hash === "#ai-subscriptions") {
+      card.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  }, [connections, location.hash]);
 
   if (!connections) return null;
 
@@ -80,7 +100,7 @@ export default function AiConnections() {
   };
 
   return (
-    <div className="sf-card">
+    <div className="sf-card" id="ai-subscriptions" ref={card}>
       <h2>{t("ai.title")}</h2>
       <p className="sf-subtitle">{t("ai.subtitle")}</p>
 
@@ -210,9 +230,12 @@ export default function AiConnections() {
           onSubmit={(payload) => act(() => aiApi.addConnection(payload), t("ai.saved"))}
         />
       ) : (
-        <button type="button" className="sf-button" onClick={() => setEditing("new")}>
-          <FiPlus /> {t("ai.addConnection")}
-        </button>
+        <div className="sf-row" style={{ gap: "0.5rem", flexWrap: "wrap" }}>
+          <button type="button" className="sf-button" onClick={() => setEditing("new")}>
+            <FiPlus /> {t("ai.addConnection")}
+          </button>
+          <CwcloudSignupLink />
+        </div>
       )}
     </div>
   );
@@ -305,6 +328,9 @@ function AiConnectionForm({ connection, providers, busy, onCancel, onSubmit }) {
             value={form.provider}
             onChange={setProvider}
           />
+          <div style={{ marginTop: "0.4rem" }}>
+            <CwcloudSignupLink small />
+          </div>
         </div>
       </div>
 
@@ -479,6 +505,28 @@ function AiShares({ connectionId }) {
 
       <ErrorMessage error={error} />
     </div>
+  );
+}
+
+/**
+ * "Create a CWCloud account": the CWCloud console's signup page, in a new tab.
+ *
+ * Offered beside the provider picker because CWCloud is the first provider in
+ * it, and somebody choosing it without an account needs somewhere to get the
+ * key the form then asks for.
+ */
+function CwcloudSignupLink({ small = false }) {
+  const { t } = useI18n();
+  const { config } = useAuth();
+  return (
+    <a
+      className={`sf-button sf-button-secondary${small ? " sf-button-sm" : ""}`}
+      href={cwcloudSignupUrl(config)}
+      target="_blank"
+      rel="noreferrer"
+    >
+      <FiExternalLink /> {t("ai.createCwcloudAccount")}
+    </a>
   );
 }
 

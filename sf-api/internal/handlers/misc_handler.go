@@ -67,6 +67,7 @@ type ConfigHandler struct {
 	mobileURLPat   string
 	aboutURL       string
 	docURL         string
+	cwcloudConsole string
 }
 
 func NewConfigHandler(oidcProviders []string, activationMode string, plateIncrement float64,
@@ -79,6 +80,14 @@ func NewConfigHandler(oidcProviders []string, activationMode string, plateIncrem
 		contactEnabled: contactEnabled, apiBaseURL: apiBaseURL, uiBaseURL: uiBaseURL,
 		mobileURLPat: mobileURLPattern, aboutURL: aboutURL, docURL: docURL,
 	}
+}
+
+// WithCWCloudConsoleURL sets the CWCloud console root served as
+// cwcloudConsoleUrl (SF_CWCLOUD_CONSOLE_URL), which the AI subscriptions
+// screens append /signup to.
+func (h *ConfigHandler) WithCWCloudConsoleURL(url string) *ConfigHandler {
+	h.cwcloudConsole = strings.TrimRight(url, "/")
+	return h
 }
 
 // mobileAppURL is where this deployment's Android build can be downloaded:
@@ -208,5 +217,9 @@ func (h *ConfigHandler) Get(w http.ResponseWriter, r *http.Request) {
 		// frontend.
 		"aboutUrl": h.aboutURL,
 		"docUrl":   h.docURL,
+		// The CWCloud console root, for the "Create a CWCloud account" link
+		// next to the AI provider picker. Served for the same reason: a
+		// deployment can point it elsewhere without rebuilding a client.
+		"cwcloudConsoleUrl": h.cwcloudConsole,
 	})
 }
