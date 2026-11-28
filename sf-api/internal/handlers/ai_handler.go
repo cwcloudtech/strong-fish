@@ -9,6 +9,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"strong-fish-api/internal/ai"
+	"strong-fish-api/internal/aidownload"
 	"strong-fish-api/internal/metrics"
 	"strong-fish-api/internal/middleware"
 	"strong-fish-api/internal/models"
@@ -55,6 +56,10 @@ type AIHandler struct {
 	// confirms holds the short-lived tokens a write preview mints, so an execute
 	// call can prove the user confirmed exactly this write and nothing else.
 	confirms *confirmStore
+	// downloads parks a generated export (a member's fitness/health data or a
+	// training session as PDF/PNG) so the agent can hand the member a temporary
+	// download link. Nil leaves exports link-less (the tool just names the file).
+	downloads *aidownload.Store
 }
 
 func NewAIHandler(connections *store.AIStore, users *store.UserStore, audit *store.AuditStore, uiBaseURL string) *AIHandler {
@@ -69,6 +74,15 @@ func NewAIHandler(connections *store.AIStore, users *store.UserStore, audit *sto
 // assistant answers from the member context and its own knowledge alone.
 func (h *AIHandler) WithLoopback(selfURL string) *AIHandler {
 	h.selfURL = strings.TrimSpace(selfURL)
+	return h
+}
+
+// WithDownloads wires the short-lived file store so the assistant can hand the
+// member a temporary download link for an export it generated (their fitness
+// data or a training session as PDF/PNG). Without it the tool reports the file
+// by name but offers no link.
+func (h *AIHandler) WithDownloads(downloads *aidownload.Store) *AIHandler {
+	h.downloads = downloads
 	return h
 }
 

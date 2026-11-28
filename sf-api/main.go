@@ -12,6 +12,7 @@ import (
 
 	"github.com/go-webauthn/webauthn/webauthn"
 
+	"strong-fish-api/internal/aidownload"
 	"strong-fish-api/internal/config"
 	"strong-fish-api/internal/contact"
 	"strong-fish-api/internal/db"
@@ -227,11 +228,20 @@ func main() {
 	}
 	defer shutdown(observability.Shutdown, "metrics")
 
+	// Short-lived store for the files the assistant generates (a member's fitness
+	// data, or a training session, as PDF/PNG), swept on a TTL. The link is an
+	// unguessable capability in the path, so it works clicked straight from the chat.
+	aiDownloadStore := aidownload.New(cfg.AIDownloadDir, cfg.AIDownloadTTL, cfg.AIDownloadSweep,
+		cfg.AIDownloadMaxBytes, cfg.APIBaseURL, tel.Logger)
+	go aiDownloadStore.StartSweeper(ctx)
+
 	aiHandler := handlers.NewAIHandler(aiStore, userStore, auditStore, cfg.UIBaseURL).
 		WithMemberContext(oneRMStore, programStore, programHandler).
 		// The assistant's tool calls this very API over loopback, as the member,
 		// so it never leaves the host or meets the corporate proxy.
-		WithLoopback("http://127.0.0.1:" + cfg.Port)
+		WithLoopback("http://127.0.0.1:" + cfg.Port).
+		// So an export the assistant generates comes back as a temporary download link.
+		WithDownloads(aiDownloadStore)
 	// The two know each other: the device screens ask the model for a reading
 	// of the last ninety days, and the chat is told what the last day looked
 	// like. Wired here rather than in a constructor, because neither can be
@@ -274,13 +284,14 @@ func main() {
 		// has the other.
 		Media: handlers.NewMediaHandler(userStore, storageStore, profileHandler,
 			cfg.MaxVideoSize, cfg.MaxAudioSize, cfg.APIBaseURL, cfg.JWTSecret),
-		Storage:  handlers.NewStorageHandler(storageStore, userStore, cfg.MaxVideoSize),
-		Event:    handlers.NewEventHandler(eventStore, clubStore, userStore, cfg.MaxUploadSize),
-		Calendar: handlers.NewCalendarHandler(userStore, eventStore, clubStore, cfg.APIBaseURL),
-		Search:   handlers.NewSearchHandler(userStore, clubStore, profileHandler),
-		Strength: strengthHandler,
-		AI:       aiHandler,
-		Device:   deviceHandler,
+		Storage:    handlers.NewStorageHandler(storageStore, userStore, cfg.MaxVideoSize),
+		Event:      handlers.NewEventHandler(eventStore, clubStore, userStore, cfg.MaxUploadSize),
+		Calendar:   handlers.NewCalendarHandler(userStore, eventStore, clubStore, cfg.APIBaseURL),
+		Search:     handlers.NewSearchHandler(userStore, clubStore, profileHandler),
+		Strength:   strengthHandler,
+		AI:         aiHandler,
+		AIDownload: handlers.NewAIDownloadHandler(aiDownloadStore),
+		Device:     deviceHandler,
 		BarSpeed: handlers.NewBarSpeedHandler(store.NewBarSpeedStore(pool)).
 			WithTracker(deviceHandler.BarSpeedSets).
 			WithSessionSets(func(r *http.Request, userID string) []models.BarSet {

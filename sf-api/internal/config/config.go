@@ -82,6 +82,15 @@ type Config struct {
 	MobileURLPattern     string
 	MaxVideoSize         int64
 	MaxAudioSize         int64
+	// AIDownloadDir is where the assistant's generated exports (a member's
+	// fitness/health data or a training session, as PDF/PNG) are written, one
+	// random sub-folder per file; AIDownloadTTL is how long each file and its
+	// download link stay usable before the sweeper removes it; AIDownloadMaxBytes
+	// caps one file; AIDownloadSweep is how often the purge job runs.
+	AIDownloadDir      string
+	AIDownloadTTL      time.Duration
+	AIDownloadMaxBytes int64
+	AIDownloadSweep    time.Duration
 	// OTELEndpoint is the single collector traces, logs and metrics are all
 	// pushed to. Blank disables export - logs still go to stdout/stderr, and
 	// /v1/metrics still serves, so a deployment with no collector is fully
@@ -195,6 +204,21 @@ func Load() Config {
 		activationMode = models.ActivationModeEmail
 	}
 
+	// The assistant's generated exports are short-lived: kept only long enough
+	// for the member to click the link the agent posts.
+	aiDownloadMaxBytes, err := strconv.ParseInt(os.Getenv("SF_AI_DOWNLOAD_MAX_BYTES"), 10, 64)
+	if err != nil || aiDownloadMaxBytes <= 0 {
+		aiDownloadMaxBytes = 25 * 1024 * 1024
+	}
+	aiDownloadTTL := 30 * time.Minute
+	if m, err := strconv.Atoi(os.Getenv("SF_AI_DOWNLOAD_TTL_MINUTES")); err == nil && m > 0 {
+		aiDownloadTTL = time.Duration(m) * time.Minute
+	}
+	aiDownloadSweep := 5 * time.Minute
+	if m, err := strconv.Atoi(os.Getenv("SF_AI_DOWNLOAD_SWEEP_MINUTES")); err == nil && m > 0 {
+		aiDownloadSweep = time.Duration(m) * time.Minute
+	}
+
 	return Config{
 		Port:                     utils.GetEnv("PORT", "8080"),
 		DatabaseURL:              fmt.Sprintf("postgres://%s:%s@%s:%s/%s?sslmode=%s", user, pass, host, port, database, sslmode),
@@ -241,6 +265,10 @@ func Load() Config {
 		MobileURLPattern:         utils.GetEnv("SF_MOBILE_URL_PATTERN", "/strong-fish-v{version}.apk"),
 		MaxVideoSize:             maxVideoSize,
 		MaxAudioSize:             maxAudioSize,
+		AIDownloadDir:            utils.GetEnv("SF_AI_DOWNLOAD_DIR", "storage"),
+		AIDownloadTTL:            aiDownloadTTL,
+		AIDownloadMaxBytes:       aiDownloadMaxBytes,
+		AIDownloadSweep:          aiDownloadSweep,
 		OTELEndpoint:             os.Getenv("SF_OTEL_ENDPOINT"),
 		OTELProto:                utils.GetEnv("SF_OTEL_PROTO", "otlp/grpc"),
 		AboutURL:                 utils.GetEnv("SF_ABOUT_URL", "https://doc.strong-fish.com/docs/about"),

@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
-import ReactMarkdown from "react-markdown";
 
 import ExportMenu from "../components/programs/ExportMenu";
+import Markdown from "../components/common/Markdown";
 import downloadBlob from "../utils/downloadBlob";
 import { ai as aiApi } from "../api/services";
 import { ErrorMessage, Spinner } from "../components/common/Feedback";
@@ -61,7 +61,7 @@ export default function SharedConversation() {
         <div className="sf-card" key={exchange.id}>
           <strong>{exchange.question}</strong>
           <div className="sf-bubble-markdown" style={{ marginTop: "0.6rem" }}>
-            <ReactMarkdown>{exchange.answer}</ReactMarkdown>
+            <Markdown>{exchange.answer}</Markdown>
           </div>
         </div>
       ))}

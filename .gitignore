@@ -17,6 +17,8 @@ mobile.keystore
 # sf-api
 sf-api/sf-api
 sf-api/dist/
+# The assistant's short-lived generated exports (parked, then TTL-swept).
+sf-api/storage/
 
 # sf-ui
 node_modules/

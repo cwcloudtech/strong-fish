@@ -133,6 +133,8 @@ var publicRoutes = map[string]bool{
 	"GET /v1/public/programs/{programId}": true,
 	"GET /v1/public/posts/{postId}":       true,
 	"GET /v1/calendar/{token}":            true,
+	// A generated export, reached by the unguessable capability in its path.
+	"GET /v1/ai-downloads/{id}": true,
 	// The calendar is readable logged out; writing it is not.
 	"GET /v1/events":                   true,
 	"GET /v1/events/{eventId}":         true,

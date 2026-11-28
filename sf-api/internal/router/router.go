@@ -37,6 +37,7 @@ type Handlers struct {
 	Message    *handlers.MessageHandler
 	Strength   *handlers.StrengthHandler
 	AI         *handlers.AIHandler
+	AIDownload *handlers.AIDownloadHandler
 	Device     *handlers.DeviceHandler
 	BarSpeed   *handlers.BarSpeedHandler
 	Callback   *handlers.CallbackHandler
@@ -156,6 +157,14 @@ func New(h Handlers, users *store.UserStore, clubs *store.ClubStore, o Options) 
 		r.Get("/public/ai/conversations/{token}", h.AI.GetSharedConversation)
 		r.Get("/public/ai/conversations/{token}/export.pdf", h.AI.ExportSharedConversation)
 		r.Get("/public/ai/conversations/{token}/export.png", h.AI.ExportSharedConversation)
+
+		// The files the assistant generated (a member's fitness data or a training
+		// session, as PDF/PNG). Public like the calendar feed: the unguessable,
+		// TTL'd capability in the path is the auth, since a link clicked from the
+		// chat carries no Authorization header.
+		if h.AIDownload != nil {
+			r.Get("/ai-downloads/{id}", h.AIDownload.Download)
+		}
 
 		r.Get("/public/programs/{programId}", h.Program.GetPublic)
 		// The same sheet the member's own export produces, without the weights:

@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { toast } from "react-toastify";
-import ReactMarkdown from "react-markdown";
 import { FiCheck, FiEdit2, FiLink, FiPlus, FiSend, FiTrash2, FiX } from "react-icons/fi";
+
+import Markdown from "../../components/common/Markdown";
 
 import ExportMenu from "../../components/programs/ExportMenu";
 import useToastError from "../../utils/useToast";
@@ -399,7 +400,7 @@ export default function Coach() {
                   <div className="sf-bubble-row">
                     <div className="sf-bubble sf-bubble-markdown">
                       {exchange.answer ? (
-                        <ReactMarkdown>{exchange.answer}</ReactMarkdown>
+                        <Markdown>{exchange.answer}</Markdown>
                       ) : (
                         <span className="sf-muted">{t("ai.thinking")}</span>
                       )}

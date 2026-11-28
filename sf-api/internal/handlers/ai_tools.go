@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"io"
+	"mime"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -278,7 +279,7 @@ func (h *AIHandler) selfCall(r *http.Request, method, requestURI string, body []
 	if cid := middleware.CIDFromContext(r.Context()); cid != "" {
 		req.Header.Set("X-Cid", cid)
 	}
-	req.Header.Set("Accept", "application/json, text/plain")
+	req.Header.Set("Accept", "application/json, application/pdf, image/png, text/csv, text/plain")
 
 	resp, err := apiToolClient.Do(req)
 	if err != nil {
@@ -295,14 +296,18 @@ func (h *AIHandler) selfCall(r *http.Request, method, requestURI string, body []
 	}
 
 	contentType := resp.Header.Get("Content-Type")
-	raw, _ := io.ReadAll(io.LimitReader(resp.Body, int64(apiToolMaxBytes)))
-	if !aiLooksTextual(contentType) || !utf8.Valid(raw) {
-		// A binary body (a PDF/PNG export) is not put in the prompt.
-		return aiToolJSON(map[string]any{
-			"status": resp.StatusCode, "contentType": contentType,
-			"note": "a file was produced; its contents are not shown here. Point the member to the " +
-				"screen it belongs to rather than pasting it.",
-		})
+	// A JSON/text body is read small, just enough to ground an answer. A generated
+	// file (a PDF/PNG export) is binary and read whole so it can be parked for the
+	// member to download, which is why the cap is the download store's larger one.
+	binary := !aiLooksTextual(contentType)
+	limit := int64(apiToolMaxBytes)
+	if binary && h.downloads != nil && h.downloads.MaxBytes() > 0 {
+		limit = h.downloads.MaxBytes()
+	}
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, limit))
+
+	if binary || !utf8.Valid(raw) {
+		return h.toolFileResult(r, resp.StatusCode, contentType, resp.Header.Get("Content-Disposition"), raw)
 	}
 	text, truncated := aiCapText(raw)
 	return aiToolJSON(map[string]any{
@@ -408,6 +413,74 @@ func canonicalJSON(raw json.RawMessage) string {
 }
 
 // --- small result helpers ---
+
+// toolFileResult handles a binary (file) response - a PDF or PNG export of a
+// member's fitness/health data or a training session. When a download store is
+// wired and the caller is known, it parks the bytes and hands the model a
+// downloadUrl to post as a clickable link; otherwise it only names the file.
+// Either way the model never sees the bytes - a PDF is not something to put in
+// a prompt.
+func (h *AIHandler) toolFileResult(r *http.Request, status int, contentType, disposition string, raw []byte) string {
+	filename := aiDispositionFilename(disposition)
+	result := map[string]any{"status": status, "contentType": contentType}
+	if filename != "" {
+		result["filename"] = filename
+	}
+
+	if status < 300 && len(raw) > 0 && h.downloads != nil {
+		if userID, ok := middleware.UserIDFromContext(r.Context()); ok && strings.TrimSpace(userID) != "" {
+			name := filename
+			if name == "" {
+				name = aiFallbackFilename(contentType)
+			}
+			if url, _, err := h.downloads.Save(userID, name, raw); err == nil {
+				result["filename"] = name
+				result["downloadUrl"] = url
+				result["note"] = "a file was generated. Give the member this exact downloadUrl as a clickable " +
+					"Markdown link - [" + name + "](" + url + ") - and tell them the link is temporary. " +
+					"Never invent, alter or guess a download URL; only ever use one a tool returned."
+				return aiToolJSON(result)
+			}
+		}
+	}
+
+	if status < 300 {
+		result["note"] = "a file was generated; its name is the filename above. Its contents are not shown here."
+	} else {
+		result["note"] = "binary response, not shown"
+	}
+	return aiToolJSON(result)
+}
+
+// aiDispositionFilename pulls the filename out of a Content-Disposition header
+// (e.g. `attachment; filename="strong-fish-fitness.pdf"`), so a generated export
+// can be reported and linked by its own name. "" when there is none.
+func aiDispositionFilename(disposition string) string {
+	if disposition == "" {
+		return ""
+	}
+	_, params, err := mime.ParseMediaType(disposition)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(params["filename"])
+}
+
+// aiFallbackFilename names a generated file when the response carried no
+// Content-Disposition, from its content type.
+func aiFallbackFilename(contentType string) string {
+	ct := strings.ToLower(contentType)
+	switch {
+	case strings.Contains(ct, "pdf"):
+		return "strong-fish-export.pdf"
+	case strings.Contains(ct, "png"):
+		return "strong-fish-export.png"
+	case strings.Contains(ct, "jpeg"), strings.Contains(ct, "jpg"):
+		return "strong-fish-export.jpg"
+	default:
+		return "strong-fish-export"
+	}
+}
 
 // aiLooksTextual is true for the content types whose body is worth returning
 // verbatim (JSON, plain text, CSV, XML).
