@@ -10,16 +10,15 @@
 // a field rather than a message - and that is all this package knows. The
 // fourth, CWCloud's prompt API, is not a vendor but a layer over them.
 //
-// Tool calling is the second thing the format decides. Three of the protocols
-// let a request carry a list of functions the model may call, answer with a
-// call rather than prose, and take the call's result back in the next turn -
-// but each spells it differently: OpenAI's tool_calls / role=tool messages,
+// Tool calling is the second thing the format decides. All four protocols let
+// a request carry a list of functions the model may call, answer with a call
+// rather than prose, and take the call's result back in the next turn - but
+// each spells it differently: OpenAI's tool_calls / role=tool messages,
 // Anthropic's tool_use / tool_result content blocks, Gemini's functionCall /
-// functionResponse parts. This package normalizes the three into Tool /
-// ToolCall / Turn so the caller runs one agent loop whatever the provider. A
-// request with no tools behaves exactly as a plain chat - which is the only
-// way CWCloud's format can be asked anything at all, because it has no tools
-// to offer (see models.AIFormatSupportsTools).
+// functionResponse parts, CWAI's tool_calls with object args and role=tool
+// turns carrying both the call id and the tool name. This package normalizes
+// them into Tool / ToolCall / Turn so the caller runs one agent loop whatever
+// the provider. A request with no tools behaves exactly as a plain chat.
 //
 // Nothing here is streamed. A coach reading a paragraph about their session
 // does not need it a token at a time, and an endpoint that answers once is one
@@ -261,27 +260,48 @@ func (c *Client) Ask(ctx context.Context, connection models.AIConnection, reques
 // one this question goes to is named in `adapter`, which is why a connection's
 // "model" here is an adapter name rather than a vendor's model id.
 //
-// Three things about the protocol are worth knowing while reading this:
+// Four things about the protocol are worth knowing while reading this:
 //
-//   - **A turn's text is in `message`**, not `content`, and the request
-//     carries no system field. CWAI maps a `system` role onto an assistant
-//     turn, so the instructions arrive as the first thing the assistant is
-//     taken to have said. That is the whole of what this format can do with a
-//     system prompt, and it is said here rather than discovered later.
+//   - **A turn's text is in `message`**, not `content`, and the instructions
+//     travel in a dedicated `system` field rather than as a turn.
+//   - **`tools` is always sent, as an array** - `[]` when nothing is offered
+//     (the final, tools-withheld round). Its presence is what tells CWAI to
+//     make a plain call to the model with this app's own system prompt and
+//     tools; without it CWAI runs its own assistant, with its own prompt and
+//     its own cwcloud_api tool, which is not what a strong-fish member asked.
+//     A tool call carries `args` as an object (not a string), and a tool turn
+//     carries both `tool_call_id` and `tool_name`, because a Gemini-backed
+//     adapter matches results by name.
 //   - **The answer is `response`, a string OR an array of strings**, which the
-//     clients join with newlines. Both shapes come back from the same endpoint
-//     depending on the adapter behind it.
+//     clients join with newlines, plus `tool_calls` when the model wants a
+//     tool run first - and then `response` may be empty.
 //   - **It answers 201**, and a refusal is `{"status":"ko", ...}` with the HTTP
 //     code to match - 424 when the model *behind* CWAI failed, and then the
 //     real cause is in `upstream.body`, which is the sentence the member needs
 //     rather than the wrapper around it.
-//
-// There are no tools: see models.AIFormatSupportsTools.
 
 // cwcloudMessage is one turn in CWAI's shape.
 type cwcloudMessage struct {
-	Role    string `json:"role"`
-	Message string `json:"message"`
+	Role       string            `json:"role"`
+	Message    string            `json:"message"`
+	ToolCalls  []cwcloudToolCall `json:"tool_calls,omitempty"`
+	ToolCallID string            `json:"tool_call_id,omitempty"`
+	ToolName   string            `json:"tool_name,omitempty"`
+}
+
+// cwcloudToolCall is a tool call as CWAI spells it, both ways: the arguments
+// are a JSON object.
+type cwcloudToolCall struct {
+	ID   string          `json:"id"`
+	Name string          `json:"name"`
+	Args json.RawMessage `json:"args"`
+}
+
+// cwcloudTool is a function declaration as CWAI takes it.
+type cwcloudTool struct {
+	Name        string         `json:"name"`
+	Description string         `json:"description"`
+	Parameters  map[string]any `json:"parameters"`
 }
 
 // cwcloudPromptPath is appended to a base URL that does not already name the
@@ -304,35 +324,60 @@ func cwcloudEndpoint(baseURL string) string {
 	}
 }
 
+// cwcloudTurn is one transcript turn in CWAI's shape, or false when it has
+// nothing that can travel (a turn with no text and no tool call would be
+// refused as empty).
+func cwcloudTurn(turn Turn) (cwcloudMessage, bool) {
+	switch {
+	case turn.Role == RoleTool:
+		return cwcloudMessage{
+			Role: RoleTool, Message: turn.Text,
+			ToolCallID: turn.ToolCallID, ToolName: turn.ToolName,
+		}, true
+	case turn.Role == models.ChatRoleAssistant && len(turn.ToolCalls) > 0:
+		calls := make([]cwcloudToolCall, 0, len(turn.ToolCalls))
+		for _, call := range turn.ToolCalls {
+			calls = append(calls, cwcloudToolCall{ID: call.ID, Name: call.Name, Args: rawObject(call.Args)})
+		}
+		return cwcloudMessage{Role: models.ChatRoleAssistant, Message: turn.Text, ToolCalls: calls}, true
+	case strings.TrimSpace(turn.Text) == "":
+		return cwcloudMessage{}, false
+	case turn.Role == models.ChatRoleAssistant:
+		return cwcloudMessage{Role: models.ChatRoleAssistant, Message: turn.Text}, true
+	default:
+		return cwcloudMessage{Role: models.ChatRoleUser, Message: turn.Text}, true
+	}
+}
+
 func (c *Client) askCWCloud(ctx context.Context, connection models.AIConnection,
 	model string, request Request) (Response, error) {
-	messages := make([]cwcloudMessage, 0, len(request.Messages)+1)
-	// The system prompt first, as a system turn: CWAI will relabel it as an
-	// assistant turn, which is the closest thing it has to an instruction.
-	if strings.TrimSpace(request.System) != "" {
-		messages = append(messages, cwcloudMessage{
-			Role: models.ChatRoleSystem, Message: request.System,
-		})
-	}
+	messages := make([]cwcloudMessage, 0, len(request.Messages))
 	for _, turn := range request.Messages {
-		// A tool result cannot arise here - no tools are ever offered to this
-		// format - and a turn with no text would be refused as empty.
-		if turn.Role == RoleTool || strings.TrimSpace(turn.Text) == "" {
-			continue
+		if message, ok := cwcloudTurn(turn); ok {
+			messages = append(messages, message)
 		}
-		role := models.ChatRoleUser
-		if turn.Role == models.ChatRoleAssistant {
-			role = models.ChatRoleAssistant
+	}
+	// Never nil: an absent `tools` hands the question to CWCloud's own
+	// assistant, so "nothing offered" has to be an empty array.
+	tools := make([]cwcloudTool, 0, len(request.Tools))
+	for _, tool := range request.Tools {
+		parameters := tool.Parameters
+		if parameters == nil {
+			parameters = map[string]any{"type": "object", "properties": map[string]any{}}
 		}
-		messages = append(messages, cwcloudMessage{Role: role, Message: turn.Text})
+		tools = append(tools, cwcloudTool{
+			Name: tool.Name, Description: tool.Description, Parameters: parameters,
+		})
 	}
 
 	var parsed struct {
 		Status string `json:"status"`
 		// Response is a string or an array of them, so it is read raw.
-		Response json.RawMessage `json:"response"`
-		Model    string          `json:"model"`
-		Usage    struct {
+		Response     json.RawMessage   `json:"response"`
+		FinishReason string            `json:"finish_reason"`
+		ToolCalls    []cwcloudToolCall `json:"tool_calls"`
+		Model        string            `json:"model"`
+		Usage        struct {
 			Prompt     int64 `json:"prompt"`
 			Completion int64 `json:"completion"`
 			Total      int64 `json:"total"`
@@ -346,17 +391,19 @@ func (c *Client) askCWCloud(ctx context.Context, connection models.AIConnection,
 	err := c.call(ctx, connection, cwcloudEndpoint(connection.BaseURL), map[string]string{
 		"X-Auth-Token": connection.Token,
 	}, struct {
-		Adapter  string           `json:"adapter"`
-		Messages []cwcloudMessage `json:"messages"`
-		Settings map[string]any   `json:"settings"`
+		Adapter string `json:"adapter"`
 		// CWCloud keeps its own prompt history by default. This app keeps the
 		// conversation itself, and a model call made on a member's behalf has
 		// no business filling somebody's CWCloud history with it.
-		EnableHistory bool `json:"enable_history"`
+		EnableHistory bool             `json:"enable_history"`
+		Settings      map[string]any   `json:"settings"`
+		System        string           `json:"system"`
+		Tools         []cwcloudTool    `json:"tools"`
+		Messages      []cwcloudMessage `json:"messages"`
 	}{
-		Adapter: model, Messages: messages,
-		Settings:      map[string]any{"max_tokens": request.MaxTokens},
-		EnableHistory: false,
+		Adapter: model, EnableHistory: false,
+		Settings: map[string]any{"max_tokens": request.MaxTokens},
+		System:   request.System, Tools: tools, Messages: messages,
 	}, &parsed)
 	if err != nil {
 		return Response{}, cwcloudFailure(err)
@@ -371,12 +418,28 @@ func (c *Client) askCWCloud(ctx context.Context, connection models.AIConnection,
 		}
 	}
 
-	answer := cwcloudAnswer(parsed.Response)
-	if strings.TrimSpace(answer) == "" {
+	var calls []ToolCall
+	for i, call := range parsed.ToolCalls {
+		if strings.TrimSpace(call.Name) == "" {
+			continue
+		}
+		// Every call needs an id for its result to be matched back to it; an
+		// adapter that sent none gets one made up here.
+		id := strings.TrimSpace(call.ID)
+		if id == "" {
+			id = fmt.Sprintf("call_%d", i+1)
+		}
+		calls = append(calls, ToolCall{ID: id, Name: call.Name, Args: rawObject(call.Args)})
+	}
+
+	answer := strings.TrimSpace(cwcloudAnswer(parsed.Response))
+	// Empty prose is fine when the model is asking for a tool instead.
+	if answer == "" && len(calls) == 0 {
 		return Response{}, errors.New("ai: the provider returned no answer")
 	}
 	return Response{
-		Message: strings.TrimSpace(answer),
+		Message:   answer,
+		ToolCalls: calls,
 		// The model CWCloud actually spent, when it says - otherwise the
 		// adapter's own name, which is what the member chose.
 		Model: firstText(parsed.Model, model),

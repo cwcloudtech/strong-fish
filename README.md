@@ -681,9 +681,8 @@ account with a model vendor as well. Its protocol is its own, which is why it
 is a fourth wire format rather than another row aimed at an OpenAI-shaped URL -
 the model travels in an `adapter` field (so what a connection calls its
 "model" is an adapter name over there), a turn's text is in `message` rather
-than `content`, there is no system role (CWAI relabels one as an assistant
-turn, which is the whole of what a system prompt can be here), the answer comes
-back in `response` as a string *or* a list of them, the call answers `201`, and
+than `content`, the instructions travel in a dedicated `system` field, the
+answer comes back in `response` as a string *or* a list of them, the call answers `201`, and
 a verdict of `ko` can arrive on a `2xx` - so the body is read as well as the
 status. A failure of the model *behind* CWCloud is a `424` whose
 `upstream.body` holds the real cause, which the client unwraps so the member
@@ -692,18 +691,17 @@ of the envelope around it. `enable_history` is sent `false`: this app keeps the
 conversation, and a call made on a member's behalf has no business filling
 somebody's CWCloud prompt history.
 
-The one thing it cannot do is **tools**. CWAI takes a transcript and returns
-prose, with no way to declare a function or to receive a call, so a question
-asked through it is asked with the catalogue withheld *and* with a paragraph
-saying so - otherwise an assistant that has been told at length to call
-`strong_fish_api` before answering reports sets and sessions it never read, and
-may claim to have recorded one. `models.AIFormatSupportsTools` is the single
-place that answers whether a format may be handed tools; `converse` is the
-single place that acts on it, so every feature's question - the chat, the
-CWCloud adapter, a session review, a fitness reading - is covered at once.
-Through CWCloud the assistant answers from the conversation and the member
-context, names the screen that holds what it cannot reach ("My training",
-"My 1RMs", "Fitness data"), and offers no downloads.
+It takes **tools** like the vendors' formats, so a question asked through it
+goes round the same agent loop (`converse`) with the same `strong_fish_api`
+catalogue. The one rule is that `tools` is **always** sent, as an array - `[]`
+on the final, tools-withheld round: when `tools` is present CWCloud makes a
+plain call to the model with this app's system prompt and tools, and when it is
+absent CWCloud runs its *own* assistant (its own prompt, its own `cwcloud_api`
+tool), which is not what a strong-fish member asked. A tool call travels as
+`tool_calls: [{id, name, args}]` with `args` an object, a result as a
+`role: "tool"` turn carrying both `tool_call_id` and `tool_name` (a
+Gemini-backed adapter matches results by name), and an answer with
+`tool_calls` may have an empty `response`.
 
 What the table says about models is a **suggestion, never a constraint**. The
 form autocompletes from it and takes anything the member types: a vendor ships

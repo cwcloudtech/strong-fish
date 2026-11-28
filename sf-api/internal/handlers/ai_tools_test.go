@@ -264,27 +264,29 @@ func TestToolsOfferedOnlyWithLoopback(t *testing.T) {
 	}
 }
 
-// TestAFormatWithoutToolsIsToldSo is the whole reason models.AIFormatSupportsTools
-// exists. CWCloud's prompt API cannot be handed a function, so the catalogue is
-// withheld - and the model is told, because the skill spends paragraphs on
-// reading the API before answering and one given those instructions with no way
-// to obey them does not stay silent: it claims it looked something up, or worse,
-// that it recorded the session.
-func TestAFormatWithoutToolsIsToldSo(t *testing.T) {
-	var calls int
-	var sent map[string]any
+// TestCWCloudRunsTheAgentLoop: CWCloud's prompt API takes tools now, so a
+// CWCloud connection is handed the catalogue and goes round the same loop as
+// the vendors' formats - the call it asks for is run and its result handed back
+// in the next request, with the instructions in CWAI's own `system` field.
+func TestCWCloudRunsTheAgentLoop(t *testing.T) {
+	var sent []map[string]any
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		calls++
-		_ = json.NewDecoder(r.Body).Decode(&sent)
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		sent = append(sent, body)
 		w.WriteHeader(http.StatusCreated)
-		_, _ = w.Write([]byte(`{"status":"ok","response":"Open My training to see the block."}`))
+		if len(sent) == 1 {
+			_, _ = w.Write([]byte(`{"status":"ok","response":"","finish_reason":"tool_calls",
+				"tool_calls":[{"id":"c9","name":"not_a_tool","args":{"k":"v"}}],
+				"usage":{"prompt":5,"completion":1,"total":6,"cached":0}}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"status":"ok","response":"Open My training to see the block.",
+			"finish_reason":"stop","usage":{"prompt":7,"completion":3,"total":10,"cached":0}}`))
 	}))
 	defer server.Close()
 
 	h := NewAIHandler(nil, nil, nil, "").WithLoopback("http://127.0.0.1:8080")
-	if len(h.tools()) == 0 {
-		t.Fatal("the tool should be offered with a loopback base, or this test proves nothing")
-	}
 	answer, err := h.converse(httptest.NewRequest(http.MethodPost, "/v1/ai/chat", nil),
 		models.AIConnection{
 			Provider: "cwcloud", Format: models.AIFormatCWCloud, BaseURL: server.URL,
@@ -297,36 +299,46 @@ func TestAFormatWithoutToolsIsToldSo(t *testing.T) {
 	if err != nil {
 		t.Fatalf("converse: %v", err)
 	}
-	if calls != 1 {
-		t.Errorf("calls = %d, want one - with no tools there is no round to loop over", calls)
+	if len(sent) != 2 {
+		t.Fatalf("calls = %d, want two - the tool round, then the answer", len(sent))
 	}
-	if answer.Message == "" {
-		t.Error("the answer should still be prose")
+	if answer.Message != "Open My training to see the block." {
+		t.Errorf("message = %q", answer.Message)
 	}
-	if _, ok := sent["tools"]; ok {
-		t.Errorf("the catalogue was sent to a format that cannot call it: %+v", sent)
+	if answer.Tokens.Input != 12 || answer.Tokens.Output != 4 {
+		t.Errorf("tokens = %+v, want both rounds summed", answer.Tokens)
 	}
 
-	turns, _ := sent["messages"].([]any)
-	if len(turns) == 0 {
-		t.Fatal("nothing was sent")
-	}
-	system, _ := turns[0].(map[string]any)
-	instructions, _ := system["message"].(string)
-	if !strings.Contains(instructions, "No tools in this configuration") {
-		t.Errorf("the instructions do not say the tools are gone: %q", instructions)
-	}
-	// The three claims a tool-less assistant must not make.
-	for _, want := range []string{"NOT available to you", "Never say you looked something up",
-		"never claim to have recorded a session"} {
-		if !strings.Contains(instructions, want) {
-			t.Errorf("the no-tools rule is missing %q", want)
+	for i, body := range sent {
+		tools, ok := body["tools"].([]any)
+		if !ok || len(tools) != 1 {
+			t.Errorf("request %d tools = %v, want the catalogue", i, body["tools"])
 		}
+		if system, _ := body["system"].(string); !strings.Contains(system, toolSfAPIName) ||
+			strings.Contains(system, "No tools in this configuration") {
+			t.Errorf("request %d: the instructions belong in `system`, unamended", i)
+		}
+	}
+
+	turns, _ := sent[1]["messages"].([]any)
+	if len(turns) != 3 {
+		t.Fatalf("second request messages = %+v, want question, call, result", turns)
+	}
+	call, _ := turns[1].(map[string]any)
+	calls, _ := call["tool_calls"].([]any)
+	if call["role"] != models.ChatRoleAssistant || len(calls) != 1 {
+		t.Errorf("the assistant's tool call should travel back: %+v", call)
+	}
+	result, _ := turns[2].(map[string]any)
+	if result["role"] != ai.RoleTool || result["tool_call_id"] != "c9" || result["tool_name"] != "not_a_tool" {
+		t.Errorf("the tool result should carry the call's id and name: %+v", result)
+	}
+	if text, _ := result["message"].(string); !strings.Contains(text, "unknown tool") {
+		t.Errorf("the tool result should be what runTool produced: %q", text)
 	}
 }
 
-// And the contrast: a format that does take tools is handed them, with no rule
-// telling it otherwise.
+// The OpenAI format is handed the catalogue too.
 func TestAFormatWithToolsKeepsThem(t *testing.T) {
 	var sent map[string]any
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -350,10 +362,5 @@ func TestAFormatWithToolsKeepsThem(t *testing.T) {
 
 	if _, ok := sent["tools"]; !ok {
 		t.Errorf("the catalogue should have been offered: %+v", sent)
-	}
-	messages, _ := sent["messages"].([]any)
-	system, _ := messages[0].(map[string]any)
-	if instructions, _ := system["content"].(string); strings.Contains(instructions, "No tools") {
-		t.Errorf("a format that has tools must not be told it has none: %q", instructions)
 	}
 }
