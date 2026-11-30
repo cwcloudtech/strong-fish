@@ -270,12 +270,19 @@ func (h *DeviceHandler) FitnessContext(r *http.Request, userID, locale string) s
 		steps models.StepSeries
 		heart *models.HeartSeries
 	)
+	// Steps are the larger of Google Health and Garmin for the day; heart rate -
+	// and the steps, when neither of those two is connected - from the activity
+	// source.
+	steps = h.dailyStepsMax(r, userID, linked, 1)
 	if name := devicelink.ActivitySource(h.providers, linked); name != "" {
 		if found, ok := devicelink.Find(h.providers, name); ok {
 			if provider, ok := found.(devicelink.ActivityProvider); ok && provider.Enabled() {
 				if link, err := h.links.Find(r.Context(), userID, name); err == nil {
 					if s, hh, err := h.healthSeries(r, provider, link, 1); err == nil {
-						steps, heart = s, hh
+						heart = hh
+						if len(steps.Days) == 0 {
+							steps = s
+						}
 					} else {
 						slog.Warn("chat context: health data unavailable", "provider", name, "error", err)
 					}

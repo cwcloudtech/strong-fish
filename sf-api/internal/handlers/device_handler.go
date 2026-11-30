@@ -8,6 +8,7 @@ import (
 	"math"
 	"net/http"
 	"net/url"
+	"sort"
 	"strings"
 	"time"
 
@@ -553,6 +554,10 @@ func (h *DeviceHandler) Export(w http.ResponseWriter, r *http.Request) {
 		steps models.StepSeries
 		heart *models.HeartSeries
 	)
+	// Steps are the larger of Google Health and Garmin per day, over the range
+	// asked for. Heart rate - and the steps, when neither of those two is
+	// connected - come from the single activity source.
+	steps = h.dailyStepsMax(r, userID, linked, exportRangeDays(r))
 	if name := devicelink.ActivitySource(h.providers, linked); name != "" {
 		if found, ok := devicelink.Find(h.providers, name); ok {
 			if activity, ok := found.(devicelink.ActivityProvider); ok && activity.Enabled() {
@@ -562,7 +567,10 @@ func (h *DeviceHandler) Export(w http.ResponseWriter, r *http.Request) {
 						days = max
 					}
 					if s, hh, err := h.healthSeries(r, activity, link, days); err == nil {
-						steps, heart = s, hh
+						heart = hh
+						if len(steps.Days) == 0 {
+							steps = s
+						}
 					} else {
 						slog.Warn("fitness export: activity unavailable", "provider", name, "error", err)
 					}
@@ -703,6 +711,77 @@ func bodyComposition(provider string, measures []devicelink.BodyMeasure) models.
 //
 // Optional, like the heart rate: a scale that cannot be read right now must
 // not cost the member the export of their steps.
+// dailyStepsMax reads the member's daily step counts from Google Health and
+// Garmin and keeps, per day, the larger of the two - the member asked for those
+// two to be combined this way, since the phone and the watch each miss steps the
+// other caught. A day only one of them reported is taken as-is; a provider that
+// will not answer is skipped. The series is empty when neither is connected, so
+// the caller falls back to the single activity source.
+func (h *DeviceHandler) dailyStepsMax(r *http.Request, userID string, linked map[string]bool, days int) models.StepSeries {
+	end := time.Now().UTC()
+	start := end.AddDate(0, 0, -(days - 1))
+	perDay := map[string]int64{}
+	var contributors []string
+	for _, name := range []string{"google-health", "garmin"} {
+		if !linked[name] {
+			continue
+		}
+		found, ok := devicelink.Find(h.providers, name)
+		if !ok {
+			continue
+		}
+		activity, ok := found.(devicelink.ActivityProvider)
+		if !ok || !activity.Enabled() {
+			continue
+		}
+		link, err := h.links.Find(r.Context(), userID, name)
+		if err != nil {
+			continue
+		}
+		token, err := h.freshToken(r, activity, link)
+		if err != nil {
+			slog.Warn("daily steps: token unavailable", "provider", name, "error", err)
+			continue
+		}
+		providerDays := days
+		if max := activity.MaxRangeDays(); providerDays > max {
+			providerDays = max
+		}
+		counts, err := activity.DailySteps(r.Context(), token, end.AddDate(0, 0, -(providerDays-1)), end)
+		if err != nil {
+			slog.Warn("daily steps: provider unavailable", "provider", name, "error", err)
+			continue
+		}
+		contributors = append(contributors, name)
+		for _, c := range counts {
+			if c.Steps > perDay[c.Date] {
+				perDay[c.Date] = c.Steps
+			}
+		}
+	}
+	if len(perDay) == 0 {
+		return models.StepSeries{}
+	}
+
+	dates := make([]string, 0, len(perDay))
+	for d := range perDay {
+		dates = append(dates, d)
+	}
+	sort.Strings(dates) // ISO dates sort chronologically as strings
+	series := models.StepSeries{
+		Provider: strings.Join(contributors, "+"),
+		From:     start.Format("2006-01-02"),
+		To:       end.Format("2006-01-02"),
+		Days:     make([]models.StepDay, 0, len(dates)),
+	}
+	for _, d := range dates {
+		series.Days = append(series.Days, models.StepDay{Date: d, Steps: perDay[d]})
+		series.Total += perDay[d]
+	}
+	series.DailyAverage = series.Total / int64(len(series.Days))
+	return series
+}
+
 // healthSeries is the member's steps and heart rate over the last days, as
 // the export and the AI reading both need them.
 //
