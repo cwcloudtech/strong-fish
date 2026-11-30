@@ -403,6 +403,81 @@ var stepRanges = map[string]int{
 	"90d":   90,
 }
 
+// rangeOf reads the ?range query into a day count and its canonical name,
+// defaulting to the week. The bool is false on an unknown range.
+func rangeOf(r *http.Request) (int, string, bool) {
+	name := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("range")))
+	if name == "" {
+		name = "week"
+	}
+	days, ok := stepRanges[name]
+	return days, name, ok
+}
+
+// linkedSet is the set of providers the member has connected.
+func (h *DeviceHandler) linkedSet(r *http.Request, userID string) (map[string]bool, error) {
+	connected, err := h.links.ListProviders(r.Context(), userID)
+	if err != nil {
+		return nil, err
+	}
+	linked := map[string]bool{}
+	for _, name := range connected {
+		linked[name] = true
+	}
+	return linked, nil
+}
+
+// StepsAll returns the member's daily steps for a range as one merged series:
+// the highest reading of every connected activity provider per day, with any
+// provider that could not be read listed in Issues for the troubleshoot console.
+// It never fails on a provider outage - it graphs whatever the others had.
+func (h *DeviceHandler) StepsAll(w http.ResponseWriter, r *http.Request) {
+	userID, ok := h.readUserID(w, r)
+	if !ok {
+		return
+	}
+	days, rangeName, ok := rangeOf(r)
+	if !ok {
+		writeError(w, http.StatusBadRequest, "Unknown range", CodeInvalidRange)
+		return
+	}
+	linked, err := h.linkedSet(r, userID)
+	if err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	series := h.dailyStepsAll(r, userID, linked, days)
+	series.Range = rangeName
+	writeJSON(w, http.StatusOK, series)
+}
+
+// HeartRateAll is the heart-rate counterpart of StepsAll: the day's highest
+// reading merged across every connected activity provider, with failed providers
+// in Issues. Heart rate reaches back only a fortnight, so a wider range comes
+// back Clamped.
+func (h *DeviceHandler) HeartRateAll(w http.ResponseWriter, r *http.Request) {
+	userID, ok := h.readUserID(w, r)
+	if !ok {
+		return
+	}
+	days, rangeName, ok := rangeOf(r)
+	if !ok {
+		writeError(w, http.StatusBadRequest, "Unknown range", CodeInvalidRange)
+		return
+	}
+	linked, err := h.linkedSet(r, userID)
+	if err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	series := h.dailyHeartAll(r, userID, linked, days)
+	if series == nil {
+		series = &models.HeartSeries{}
+	}
+	series.Range = rangeName
+	writeJSON(w, http.StatusOK, series)
+}
+
 // Steps returns a member's daily step counts for one of the named ranges.
 func (h *DeviceHandler) Steps(w http.ResponseWriter, r *http.Request) {
 	userID, ok := h.readUserID(w, r)
@@ -550,34 +625,13 @@ func (h *DeviceHandler) Export(w http.ResponseWriter, r *http.Request) {
 	// Steps and heart rate come from the one activity source, over the range
 	// asked for (the window the screen is showing). Best-effort: a provider
 	// that will not answer must not cost the member the rest of the sheet.
-	var (
-		steps models.StepSeries
-		heart *models.HeartSeries
-	)
-	// Steps are the larger of Google Health and Garmin per day, over the range
-	// asked for. Heart rate - and the steps, when neither of those two is
-	// connected - come from the single activity source.
-	steps = h.dailyStepsMax(r, userID, linked, exportRangeDays(r))
-	if name := devicelink.ActivitySource(h.providers, linked); name != "" {
-		if found, ok := devicelink.Find(h.providers, name); ok {
-			if activity, ok := found.(devicelink.ActivityProvider); ok && activity.Enabled() {
-				if link, err := h.links.Find(r.Context(), userID, name); err == nil {
-					days := exportRangeDays(r)
-					if max := activity.MaxRangeDays(); days > max {
-						days = max
-					}
-					if s, hh, err := h.healthSeries(r, activity, link, days); err == nil {
-						heart = hh
-						if len(steps.Days) == 0 {
-							steps = s
-						}
-					} else {
-						slog.Warn("fitness export: activity unavailable", "provider", name, "error", err)
-					}
-				}
-			}
-		}
-	}
+	// Steps and heart rate are merged across every connected activity provider,
+	// the day's highest reading of each - the same max the fitness screen shows.
+	// Best-effort: a provider that will not answer is recorded in the series'
+	// Issues and the rest of the sheet is still drawn.
+	days := exportRangeDays(r)
+	steps := h.dailyStepsAll(r, userID, linked, days)
+	heart := h.dailyHeartAll(r, userID, linked, days)
 
 	sections := healthsheet.AllSections(steps, heart,
 		h.exportNutrition(r, userID, exportRangeDays(r)), h.computeTargets(r, userID),
@@ -717,20 +771,18 @@ func bodyComposition(provider string, measures []devicelink.BodyMeasure) models.
 // other caught. A day only one of them reported is taken as-is; a provider that
 // will not answer is skipped. The series is empty when neither is connected, so
 // the caller falls back to the single activity source.
-func (h *DeviceHandler) dailyStepsMax(r *http.Request, userID string, linked map[string]bool, days int) models.StepSeries {
+func (h *DeviceHandler) dailyStepsAll(r *http.Request, userID string, linked map[string]bool, days int) models.StepSeries {
 	end := time.Now().UTC()
 	start := end.AddDate(0, 0, -(days - 1))
 	perDay := map[string]int64{}
 	var contributors []string
-	for _, name := range []string{"google-health", "garmin"} {
+	var issues []models.DeviceIssue
+	for _, provider := range h.providers {
+		name := provider.Name()
 		if !linked[name] {
 			continue
 		}
-		found, ok := devicelink.Find(h.providers, name)
-		if !ok {
-			continue
-		}
-		activity, ok := found.(devicelink.ActivityProvider)
+		activity, ok := provider.(devicelink.ActivityProvider)
 		if !ok || !activity.Enabled() {
 			continue
 		}
@@ -740,7 +792,8 @@ func (h *DeviceHandler) dailyStepsMax(r *http.Request, userID string, linked map
 		}
 		token, err := h.freshToken(r, activity, link)
 		if err != nil {
-			slog.Warn("daily steps: token unavailable", "provider", name, "error", err)
+			slog.Warn("daily steps: provider unavailable; graphing what there is", "provider", name, "error", err)
+			issues = append(issues, models.DeviceIssue{Provider: name, Error: providerIssueText(err)})
 			continue
 		}
 		providerDays := days
@@ -749,7 +802,8 @@ func (h *DeviceHandler) dailyStepsMax(r *http.Request, userID string, linked map
 		}
 		counts, err := activity.DailySteps(r.Context(), token, end.AddDate(0, 0, -(providerDays-1)), end)
 		if err != nil {
-			slog.Warn("daily steps: provider unavailable", "provider", name, "error", err)
+			slog.Warn("daily steps: provider unavailable; graphing what there is", "provider", name, "error", err)
+			issues = append(issues, models.DeviceIssue{Provider: name, Error: providerIssueText(err)})
 			continue
 		}
 		contributors = append(contributors, name)
@@ -759,27 +813,123 @@ func (h *DeviceHandler) dailyStepsMax(r *http.Request, userID string, linked map
 			}
 		}
 	}
-	if len(perDay) == 0 {
-		return models.StepSeries{}
-	}
 
-	dates := make([]string, 0, len(perDay))
-	for d := range perDay {
-		dates = append(dates, d)
-	}
-	sort.Strings(dates) // ISO dates sort chronologically as strings
+	dates := sortedKeys(perDay)
 	series := models.StepSeries{
 		Provider: strings.Join(contributors, "+"),
 		From:     start.Format("2006-01-02"),
 		To:       end.Format("2006-01-02"),
 		Days:     make([]models.StepDay, 0, len(dates)),
+		Issues:   issues,
 	}
 	for _, d := range dates {
 		series.Days = append(series.Days, models.StepDay{Date: d, Steps: perDay[d]})
 		series.Total += perDay[d]
 	}
-	series.DailyAverage = series.Total / int64(len(series.Days))
+	if len(series.Days) > 0 {
+		series.DailyAverage = series.Total / int64(len(series.Days))
+	}
 	return series
+}
+
+// dailyHeartAll reads heart rate from every connected activity provider and
+// keeps, per day, the reading with the highest peak - the member asked for the
+// larger of the trackers on each bucket. A day only one provider has is taken
+// as-is; a provider that will not answer is skipped and recorded in Issues, so
+// one tracker's outage never blanks the chart. Nil only when nothing answered
+// and nothing failed, so the caller can fall back to the single activity source.
+func (h *DeviceHandler) dailyHeartAll(r *http.Request, userID string, linked map[string]bool, days int) *models.HeartSeries {
+	end := time.Now().UTC()
+	perDay := map[string]models.HeartDay{}
+	var contributors []string
+	var issues []models.DeviceIssue
+	clamped := false
+	for _, provider := range h.providers {
+		name := provider.Name()
+		if !linked[name] {
+			continue
+		}
+		activity, ok := provider.(devicelink.ActivityProvider)
+		if !ok || !activity.Enabled() {
+			continue
+		}
+		link, err := h.links.Find(r.Context(), userID, name)
+		if err != nil {
+			continue
+		}
+		token, err := h.freshToken(r, activity, link)
+		if err != nil {
+			slog.Warn("daily heart: provider unavailable; graphing what there is", "provider", name, "error", err)
+			issues = append(issues, models.DeviceIssue{Provider: name, Error: providerIssueText(err)})
+			continue
+		}
+		providerDays := days
+		if limit := activity.MaxHeartRateDays(); providerDays > limit {
+			providerDays, clamped = limit, true
+		}
+		counts, err := activity.DailyHeartRate(r.Context(), token, end.AddDate(0, 0, -(providerDays-1)), end)
+		if err != nil {
+			slog.Warn("daily heart: provider unavailable; graphing what there is", "provider", name, "error", err)
+			issues = append(issues, models.DeviceIssue{Provider: name, Error: providerIssueText(err)})
+			continue
+		}
+		contributors = append(contributors, name)
+		for _, c := range counts {
+			day := models.HeartDay{
+				Date: c.Date, Avg: int(math.Round(c.Avg)), Max: int(math.Round(c.Max)),
+				Min: int(math.Round(c.Min)), Zone: c.Zone, Known: c.Known,
+			}
+			existing, seen := perDay[c.Date]
+			// Per day, keep the reading with the higher peak - "the max" the
+			// member asked for - preferring a known reading over an off day.
+			if !seen || (day.Known && (!existing.Known || day.Max > existing.Max)) {
+				perDay[c.Date] = day
+			}
+		}
+	}
+
+	dates := sortedKeys(perDay)
+	if len(dates) == 0 {
+		if len(issues) == 0 {
+			return nil
+		}
+		return &models.HeartSeries{Clamped: clamped, Issues: issues}
+	}
+	series := models.HeartSeries{
+		Provider: strings.Join(contributors, "+"),
+		Clamped:  clamped,
+		From:     dates[0],
+		To:       dates[len(dates)-1],
+		Days:     make([]models.HeartDay, 0, len(dates)),
+		Issues:   issues,
+	}
+	total, known := 0, 0
+	for _, d := range dates {
+		day := perDay[d]
+		series.Days = append(series.Days, day)
+		if day.Known {
+			total += day.Avg
+			known++
+			if day.Max > series.PeakBPM {
+				series.PeakBPM = day.Max
+			}
+		}
+	}
+	if known > 0 {
+		series.AverageBPM = total / known
+	}
+	return &series
+}
+
+// sortedKeys returns a map's string keys in order. ISO dates sort
+// chronologically as strings, so this orders a per-day series by date.
+func sortedKeys[V any](m map[string]V) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
 }
 
 // healthSeries is the member's steps and heart rate over the last days, as
@@ -1027,8 +1177,13 @@ func (h *DeviceHandler) bestSleepWeek(r *http.Request, userID string) *models.Sl
 	}
 
 	start, end := sleepWindow()
+	// Merge every sleep source, keeping per night the longest sleep any tracker
+	// caught - the max the member asked for - so a watch worn some nights and a
+	// ring worn others add up to one full week. A source that errored is recorded
+	// in Issues rather than blanking the chart the others can fill.
+	perNight := map[string]devicelink.SleepDay{}
+	var contributors []string
 	var issues []models.SleepIssue
-	var fallback *models.SleepWeek
 	for _, name := range sources {
 		found, ok := devicelink.Find(h.providers, name)
 		if !ok {
@@ -1044,42 +1199,44 @@ func (h *DeviceHandler) bestSleepWeek(r *http.Request, userID string) *models.Sl
 		}
 		accessToken, err := h.freshToken(r, found, link)
 		if err != nil {
-			issues = append(issues, models.SleepIssue{Provider: name, Error: sleepIssueText(err)})
-			if fallback == nil {
-				empty := sleepWeek(name, start, end, nil)
-				fallback = &empty
-			}
+			issues = append(issues, models.SleepIssue{Provider: name, Error: providerIssueText(err)})
 			continue
 		}
 		days, err := reader.SleepDays(r.Context(), accessToken, start, end)
 		if err != nil {
 			slog.Warn("sleep source partial/unavailable; graphing what there is", "provider", name, "error", err)
-			issues = append(issues, models.SleepIssue{Provider: name, Error: sleepIssueText(err)})
+			issues = append(issues, models.SleepIssue{Provider: name, Error: providerIssueText(err)})
 		}
-		week := sleepWeek(name, start, end, days)
-		if fallback == nil {
-			fallback = &week
+		if len(days) > 0 {
+			contributors = append(contributors, name)
 		}
-		if week.Recorded() {
-			week.Issues = issues
-			return &week
+		for _, d := range days {
+			if existing, seen := perNight[d.Date]; !seen || d.AsleepMin > existing.AsleepMin {
+				perNight[d.Date] = d
+			}
 		}
 	}
-	if fallback == nil {
-		empty := sleepWeek(sources[0], start, end, nil)
-		fallback = &empty
+
+	merged := make([]devicelink.SleepDay, 0, len(perNight))
+	for _, date := range sortedKeys(perNight) {
+		merged = append(merged, perNight[date])
 	}
-	fallback.Issues = issues
-	return fallback
+	label := strings.Join(contributors, "+")
+	if label == "" {
+		label = sources[0]
+	}
+	week := sleepWeek(label, start, end, merged)
+	week.Issues = issues
+	return &week
 }
 
-// sleepIssueText is a short, member-readable reason a sleep source could not be
+// providerIssueText is a short, member-readable reason a provider could not be
 // read, for the troubleshoot console: the two failures that need a reconnect are
 // named as such, and anything else carries the provider's own error verbatim.
-func sleepIssueText(err error) string {
+func providerIssueText(err error) string {
 	switch {
 	case errors.Is(err, devicelink.ErrReauthorize):
-		return "reconnect required (authorization expired or missing sleep permission)"
+		return "reconnect required (authorization expired or missing permission)"
 	case errors.Is(err, devicelink.ErrNotLinked):
 		return "account not linked at the provider"
 	default:

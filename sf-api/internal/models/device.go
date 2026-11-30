@@ -177,6 +177,18 @@ type StepSeries struct {
 	// nearest step. Zero-step days count: they are days the member did not
 	// walk, not days that did not happen.
 	DailyAverage int64 `json:"dailyAverage"`
+	// Issues are the failures met reading each connected activity provider while
+	// the series was merged (max per day across all of them), for the client to
+	// print in its troubleshoot console - so one tracker's outage does not blank
+	// the chart the others could fill.
+	Issues []DeviceIssue `json:"issues,omitempty"`
+}
+
+// DeviceIssue is one connected provider that could not be read while an
+// aggregated series was built, named for the client's troubleshoot console.
+type DeviceIssue struct {
+	Provider string `json:"provider"`
+	Error    string `json:"error"`
 }
 
 // HeartDay is one day's heart rate, and the hardest zone reached that day.
@@ -214,6 +226,10 @@ type HeartSeries struct {
 	// which is why a client shows the latest reading from them but not a
 	// chart that would be captioned with the wrong range.
 	Clamped bool `json:"clamped"`
+	// Issues are the failures met reading each connected provider while the
+	// series was merged (the day's highest reading across all of them), for the
+	// client's troubleshoot console.
+	Issues []DeviceIssue `json:"issues,omitempty"`
 }
 
 // BodyMeasure is the latest reading of one body composition measure.

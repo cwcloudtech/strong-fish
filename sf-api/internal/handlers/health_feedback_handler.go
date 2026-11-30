@@ -3,7 +3,6 @@ package handlers
 import (
 	"errors"
 	"fmt"
-	"log/slog"
 	"net/http"
 	"strings"
 	"time"
@@ -266,30 +265,11 @@ func (h *DeviceHandler) FitnessContext(r *http.Request, userID, locale string) s
 
 	// Steps and heart rate over the last day, from the activity source when
 	// there is one; left empty otherwise, and AllSections drops the empty part.
-	var (
-		steps models.StepSeries
-		heart *models.HeartSeries
-	)
-	// Steps are the larger of Google Health and Garmin for the day; heart rate -
-	// and the steps, when neither of those two is connected - from the activity
-	// source.
-	steps = h.dailyStepsMax(r, userID, linked, 1)
-	if name := devicelink.ActivitySource(h.providers, linked); name != "" {
-		if found, ok := devicelink.Find(h.providers, name); ok {
-			if provider, ok := found.(devicelink.ActivityProvider); ok && provider.Enabled() {
-				if link, err := h.links.Find(r.Context(), userID, name); err == nil {
-					if s, hh, err := h.healthSeries(r, provider, link, 1); err == nil {
-						heart = hh
-						if len(steps.Days) == 0 {
-							steps = s
-						}
-					} else {
-						slog.Warn("chat context: health data unavailable", "provider", name, "error", err)
-					}
-				}
-			}
-		}
-	}
+	// Steps and heart rate for the day, merged across every connected activity
+	// provider (the day's highest reading of each), the same max the fitness
+	// screen and the export show. Empty parts are dropped by AllSections.
+	steps := h.dailyStepsAll(r, userID, linked, 1)
+	heart := h.dailyHeartAll(r, userID, linked, 1)
 
 	sections := healthsheet.AllSections(steps, heart,
 		h.exportNutrition(r, userID, nutritionContextDays), h.computeTargets(r, userID),

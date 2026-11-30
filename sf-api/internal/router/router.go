@@ -252,6 +252,10 @@ func New(h Handlers, users *store.UserStore, clubs *store.ClubStore, o Options) 
 					r.Get("/export.png", h.Device.Export)
 					r.Get("/export.pdf", h.Device.Export)
 					r.Get("/nutrition-targets", h.Device.NutritionTargets)
+					// The merged activity: the day's highest steps / heart rate
+					// across every connected tracker. The per-provider routes stay.
+					r.Get("/steps", h.Device.StepsAll)
+					r.Get("/heart-rate", h.Device.HeartRateAll)
 					r.Get("/{provider}/steps", h.Device.Steps)
 					r.Get("/{provider}/heart-rate", h.Device.HeartRate)
 					r.Get("/{provider}/body-composition", h.Device.BodyComposition)
@@ -295,6 +299,10 @@ func New(h Handlers, users *store.UserStore, clubs *store.ClubStore, o Options) 
 					r.Get("/nutrition-targets", h.Device.NutritionTargets)
 					r.Get("/{provider}/authorize", h.Device.Authorize)
 					r.Delete("/{provider}", h.Device.Disconnect)
+					// The merged activity: the day's highest steps / heart rate
+					// across every connected tracker. The per-provider routes stay.
+					r.Get("/steps", h.Device.StepsAll)
+					r.Get("/heart-rate", h.Device.HeartRateAll)
 					r.Get("/{provider}/steps", h.Device.Steps)
 					r.Get("/{provider}/heart-rate", h.Device.HeartRate)
 					r.Get("/{provider}/body-composition", h.Device.BodyComposition)

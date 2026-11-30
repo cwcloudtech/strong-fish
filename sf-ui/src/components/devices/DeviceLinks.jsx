@@ -244,24 +244,17 @@ export default function DeviceLinks({ userId, canGenerate = true }) {
           connected provider contributes what it can; the AI's reading of the
           lot sits at the end, and the controls that pair and unpair the
           accounts below that. */}
+      {/* The activity chart once, merged across every connected tracker - the
+          day's highest steps and heart rate - rather than one panel per device. */}
+      {activitySource ? (
+        <DataPanel range={range} onRange={setRange} userId={member} />
+      ) : null}
+
       {connections.map((connection) => {
-        if (!connection.connected) return null;
-        const activityNote =
-          !connection.activitySource && activitySource
-          && connection.capabilities?.includes("activity");
+        if (!connection.connected || !connection.bodyCompositionSource) return null;
         return (
           <div key={`data-${connection.provider}`}>
-            {connection.activitySource ? (
-              <DataPanel provider={connection.provider} range={range} onRange={setRange} userId={member} />
-            ) : null}
-            {activityNote ? (
-              <p className="sf-muted" style={{ marginTop: "0.5rem" }}>
-                {t("devices.activityFrom", { provider: t(`devices.provider.${activitySource}`) })}
-              </p>
-            ) : null}
-            {connection.bodyCompositionSource ? (
-              <BodyCompositionPanel provider={connection.provider} userId={member} />
-            ) : null}
+            <BodyCompositionPanel provider={connection.provider} userId={member} />
           </div>
         );
       })}
@@ -506,9 +499,8 @@ function HealthFeedbackPanel({ provider, userId, canGenerate = true }) {
  * offered, so there is nothing to be gained by asking for more than what is
  * being looked at.
  */
-function DataPanel({ provider, range, onRange, userId }) {
+function DataPanel({ range, onRange, userId }) {
   const { t } = useI18n();
-  const reauthToast = useReauthToast();
   const [series, setSeries] = useState(null);
   const [heart, setHeart] = useState(null);
   const [heartError, setHeartError] = useState(null);
@@ -518,29 +510,36 @@ function DataPanel({ provider, range, onRange, userId }) {
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
-    // Apart, deliberately. The provider reaches back ninety days for steps
-    // and only fourteen for heart rate, so one of the two is expected to be
-    // missing on the wider views - and a single failed call must never blank
-    // the steps the member came for.
+    // Merged across every connected tracker, the day's highest reading. Steps
+    // and heart rate are fetched apart: a provider reaches back ninety days for
+    // steps but only a fortnight for heart rate, so one is expected to be
+    // shorter on the wider views, and a failed call must never blank the other.
+    // Failures are quiet - the backend graphs what it could and names the
+    // providers it could not read in `issues`, which go to the debug console.
     try {
-      setSeries(await devicesApi.steps(provider, range, userId));
+      const stepSeries = await devicesApi.stepsAll(range, userId);
+      setSeries(stepSeries);
+      (stepSeries?.issues || []).forEach((issue) =>
+        console.error(`[steps:${issue.provider}]`, issue.error));
     } catch (err) {
       setError(err);
       setSeries(null);
-      // Reconnect-the-partner toast, never a sign-out. Only on the steps read:
-      // the same expired grant fails heart rate too, and one toast is enough.
-      if (isReauthorizeError(err)) reauthToast(provider);
+      console.error("[steps]", err);
     }
     try {
-      setHeart(await devicesApi.heartRate(provider, range, userId));
+      const heartSeries = await devicesApi.heartRateAll(range, userId);
+      setHeart(heartSeries);
       setHeartError(null);
+      (heartSeries?.issues || []).forEach((issue) =>
+        console.error(`[heart-rate:${issue.provider}]`, issue.error));
     } catch (err) {
       setHeart(null);
       setHeartError(err);
+      console.error("[heart-rate]", err);
     } finally {
       setLoading(false);
     }
-  }, [provider, range, userId, reauthToast]);
+  }, [range, userId]);
 
   useEffect(() => {
     load();

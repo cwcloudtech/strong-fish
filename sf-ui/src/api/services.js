@@ -113,6 +113,15 @@ export const devices = {
     body(client.get(`${deviceBase(userId)}/${provider}/steps`, { params: { range } })),
   heartRate: (provider, range, userId) =>
     body(client.get(`${deviceBase(userId)}/${provider}/heart-rate`, { params: { range } })),
+  // The merged activity: the day's highest steps / heart rate across every
+  // connected tracker (a phone and a watch each miss what the other caught), so
+  // the chart is the member's real day. The response lists, in `issues`, the
+  // providers that could not be read - for the troubleshoot console - so one
+  // tracker's outage never blanks the chart the others can fill.
+  stepsAll: (range, userId) =>
+    body(client.get(`${deviceBase(userId)}/steps`, { params: { range } })),
+  heartRateAll: (range, userId) =>
+    body(client.get(`${deviceBase(userId)}/heart-rate`, { params: { range } })),
   // The latest reading of each measure the scale takes; no range, since the
   // panel is "where am I now".
   bodyComposition: (provider, userId) =>
