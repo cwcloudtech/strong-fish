@@ -32,11 +32,13 @@ import (
 // Provider is the name this link is stored under (device_links.provider).
 const Provider = "garmin"
 
-// MaxStepsDays is the widest steps view - steps come in one ranged request, so
-// this can be as wide as the others. MaxHeartRateDays is shorter because heart
-// rate is read a day at a time.
+// MaxStepsDays is the widest steps view. Steps are read a day at a time from the
+// Connect daily summary (the ranged stats/steps endpoint Garmin documents does
+// not answer for a real account), so the window is kept to a month to bound the
+// number of requests; a wider view fills its older days from the other trackers
+// in the merge. MaxHeartRateDays is shorter still, read the same way.
 const (
-	MaxStepsDays     = 90
+	MaxStepsDays     = 30
 	MaxHeartRateDays = 14
 	recentBodyWindow = 30
 )
@@ -193,38 +195,27 @@ func (c *Client) CheckAccount(ctx context.Context, accessToken string) (string, 
 func (c *Client) MaxRangeDays() int     { return MaxStepsDays }
 func (c *Client) MaxHeartRateDays() int { return MaxHeartRateDays }
 
-// DailySteps returns one entry per day Garmin reports over [start, end], from
-// the Connect daily-steps stats endpoint (one request for the whole range).
+// DailySteps returns one entry per day in [start, end] that has a step total,
+// read a day at a time from the Connect daily summary - the same endpoint, and
+// the same per-day loop, the heart rate and active calories come from.
+//
+// The ranged /usersummary-service/stats/steps/daily/{start}/{end} endpoint
+// Garmin documents returned nothing for a real account; the daily summary, which
+// this app already reads for heart rate, carries totalSteps and does answer, so
+// steps come from there rather than being graphed as a flat line of zeroes.
 func (c *Client) DailySteps(ctx context.Context, accessToken string, start, end time.Time) ([]devicelink.DayCount, error) {
-	path := fmt.Sprintf("/usersummary-service/stats/steps/daily/%s/%s",
-		start.Format("2006-01-02"), end.Format("2006-01-02"))
-
-	// Tolerant of the two shapes this stat is returned in - a flat totalSteps,
-	// or one nested under "values" - since the account used to confirm it had
-	// no data to pin the shape down.
-	var rows []struct {
-		CalendarDate string `json:"calendarDate"`
-		TotalSteps   *int64 `json:"totalSteps"`
-		Values       struct {
-			TotalSteps *int64 `json:"totalSteps"`
-		} `json:"values"`
-	}
-	if err := c.get(ctx, accessToken, path, nil, &rows); err != nil {
-		return nil, err
-	}
 	days := []devicelink.DayCount{}
-	for _, r := range rows {
-		if r.CalendarDate == "" {
+	for day := start; !day.After(end); day = day.AddDate(0, 0, 1) {
+		date := day.Format("2006-01-02")
+		var s dailySummary
+		if err := c.get(ctx, accessToken, "/usersummary-service/usersummary/daily",
+			url.Values{"calendarDate": {date}}, &s); err != nil {
+			return nil, err
+		}
+		if s.TotalSteps == nil {
 			continue
 		}
-		steps := int64(0)
-		switch {
-		case r.TotalSteps != nil:
-			steps = *r.TotalSteps
-		case r.Values.TotalSteps != nil:
-			steps = *r.Values.TotalSteps
-		}
-		days = append(days, devicelink.DayCount{Date: r.CalendarDate, Steps: steps})
+		days = append(days, devicelink.DayCount{Date: date, Steps: *s.TotalSteps})
 	}
 	return days, nil
 }

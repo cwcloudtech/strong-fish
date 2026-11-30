@@ -57,15 +57,16 @@ func TestPairKeyObtainsPlainTextToken(t *testing.T) {
 func dataStub(t *testing.T) *httptest.Server {
 	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
-		case strings.Contains(r.URL.Path, "/stats/steps/daily/"):
-			_ = json.NewEncoder(w).Encode([]map[string]any{
-				{"calendarDate": "2026-01-01", "totalSteps": 1000},
-				{"calendarDate": "2026-01-02", "totalSteps": 2000},
-			})
 		case strings.HasSuffix(r.URL.Path, "/usersummary/daily"):
+			// Steps, heart rate and active calories all come from the daily
+			// summary, a day at a time.
 			date := r.URL.Query().Get("calendarDate")
 			out := map[string]any{"calendarDate": date}
-			if date == "2026-01-02" {
+			switch date {
+			case "2026-01-01":
+				out["totalSteps"] = 1000
+			case "2026-01-02":
+				out["totalSteps"] = 2000
 				out["maxHeartRate"] = 175
 				out["minHeartRate"] = 48
 				out["restingHeartRate"] = 52
