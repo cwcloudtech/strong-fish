@@ -3,13 +3,16 @@ package handlers
 import (
 	"context"
 	"crypto/rand"
+	"errors"
 	"log/slog"
 	"math/big"
 	"net/http"
+	"sync/atomic"
 	"time"
 
 	"strong-fish-api/internal/middleware"
 	"strong-fish-api/internal/models"
+	"strong-fish-api/internal/store"
 )
 
 // The assistant's tool calls never carry the member's own credential (their
@@ -18,6 +21,11 @@ import (
 // with it in X-Api-Key, and it is deleted the moment the answer is done -
 // success, error or panic alike. If the delete fails the key simply expires
 // (SF_AI_TOOL_KEY_TTL_HOURS), and the next prompt purges it.
+//
+// The key is listed on the member's API keys screen like any other, so they
+// can revoke it mid-prompt: the next tool call's 401 then tells the model the
+// access was revoked (stop, tell the member, don't retry), and the deferred
+// delete treats "already gone" as success.
 //
 // Fail closed: when no key can be minted the tools run with no credential at
 // all, the API answers 401, and the model is told so as data. There is never a
@@ -44,9 +52,17 @@ type toolKeyStore interface {
 	PurgeExpiredToolKeys(ctx context.Context, userID string) error
 }
 
-// toolKeyCtxKey carries the minted plaintext token from converse down to
-// selfCall, inside the request's context.
+// toolKeyCtxKey carries the prompt's *toolKey from converse down to selfCall,
+// inside the request's context.
 type toolKeyCtxKey struct{}
+
+// toolKey is the prompt's minted key: its plaintext, and whether a tool call
+// has found it revoked (the member may delete it from their key list while the
+// agent is still working) - after which no further call is made with it.
+type toolKey struct {
+	token   string
+	revoked atomic.Bool
+}
 
 // WithToolKeys wires the API-key store the assistant mints its per-prompt tool
 // keys in, and their lifetime (<= 0 means DefaultToolKeyTTL). Without it the
@@ -109,15 +125,34 @@ func (h *AIHandler) withToolKey(r *http.Request) (*http.Request, func()) {
 	release := func() {
 		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), toolKeyCleanupTimeout)
 		defer cancel()
-		if err := h.toolKeys.Delete(cleanup, userID, key.ID); err != nil {
+		err := h.toolKeys.Delete(cleanup, userID, key.ID)
+		switch {
+		case err == nil:
+		case errors.Is(err, store.ErrNotFound):
+			// Already gone: the member revoked it from their key list mid-prompt.
+			slog.Debug("ai: the tool key was already deleted", "keyId", key.ID)
+		default:
 			slog.Warn("ai: could not delete the tool key; it will expire", "keyId", key.ID, "error", err)
 		}
 	}
-	return r.WithContext(context.WithValue(ctx, toolKeyCtxKey{}, token)), release
+	return r.WithContext(context.WithValue(ctx, toolKeyCtxKey{}, &toolKey{token: token})), release
 }
 
-// toolKeyFrom is the prompt's tool key, or "" when none was minted.
-func toolKeyFrom(ctx context.Context) string {
-	token, _ := ctx.Value(toolKeyCtxKey{}).(string)
-	return token
+// toolKeyFrom is the prompt's tool key, or nil when none was minted.
+func toolKeyFrom(ctx context.Context) *toolKey {
+	key, _ := ctx.Value(toolKeyCtxKey{}).(*toolKey)
+	return key
+}
+
+// toolKeyRevokedResult is what the model is handed once the prompt's key has
+// been revoked: stop calling the API, tell the member, do not retry.
+func toolKeyRevokedResult() string {
+	return aiToolJSON(map[string]any{
+		"status": http.StatusUnauthorized, "revoked": true,
+		"note": "the temporary access key this conversation used to call the strong-fish API was " +
+			"revoked (most likely by the member, from their API keys) or has expired. Do NOT call " +
+			"the API again in this answer and do not retry: tell the member their assistant's " +
+			"access was revoked, answer from what you already have, and say they can ask again to " +
+			"start a new one.",
+	})
 }

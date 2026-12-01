@@ -13,7 +13,13 @@ import (
 	"strong-fish-api/internal/ai"
 	"strong-fish-api/internal/middleware"
 	"strong-fish-api/internal/models"
+	"strong-fish-api/internal/store"
 )
+
+// withTestToolKey is a request carrying token as its prompt's tool key.
+func withTestToolKey(r *http.Request, token string) *http.Request {
+	return r.WithContext(context.WithValue(r.Context(), toolKeyCtxKey{}, &toolKey{token: token}))
+}
 
 // fakeToolKeys stands in for store.ApiKeyStore and records every call, in order.
 type fakeToolKeys struct {
@@ -268,5 +274,51 @@ func TestApiKeyCreateRejectsReservedPrefix(t *testing.T) {
 	h.Create(w, req)
 	if w.Code != http.StatusBadRequest {
 		t.Errorf("status = %d, want 400 for a reserved description", w.Code)
+	}
+	if !strings.Contains(w.Body.String(), CodeApiKeyReserved) {
+		t.Errorf("body = %s, want the %s code", w.Body.String(), CodeApiKeyReserved)
+	}
+}
+
+// The member revoked the key from their list mid-prompt: the deferred delete
+// finds it gone (store.ErrNotFound) and the answer still comes back cleanly.
+func TestConverseToleratesAlreadyDeletedKey(t *testing.T) {
+	h, _, conn := agentRig(t, false)
+	keys := &fakeToolKeys{deleteErr: store.ErrNotFound}
+	h.WithToolKeys(keys, time.Hour)
+
+	if _, err := askWithTools(h, conn); err != nil {
+		t.Fatalf("converse: %v", err)
+	}
+	if len(keys.deleted) != 1 {
+		t.Errorf("delete should have been attempted once, got %v", keys.deleted)
+	}
+}
+
+// A 401 on a minted key means it was revoked mid-prompt: the model is told so
+// (stop, tell the member, don't retry), and no further call is made with it.
+func TestToolKeyRevokedMidPrompt(t *testing.T) {
+	hits := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits++
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	defer server.Close()
+	h := NewAIHandler(nil, nil, nil, "").WithLoopback(server.URL)
+
+	req := withTestToolKey(memberChatRequest(), "revoked-token")
+	for i := 0; i < 2; i++ {
+		out := parseToolResult(t, h.toolSfAPI(req, "GET", "/v1/training", nil, ""))
+		if out["revoked"] != true {
+			t.Fatalf("call %d: want a revoked result, got %v", i, out)
+		}
+		note, _ := out["note"].(string)
+		if !strings.Contains(note, "revoked") || !strings.Contains(note, "do not retry") ||
+			!strings.Contains(note, "Do NOT call") {
+			t.Errorf("call %d: note should say revoked, stop and don't retry: %q", i, note)
+		}
+	}
+	if hits != 1 {
+		t.Errorf("API hits = %d, want 1: no call after the key is known revoked", hits)
 	}
 }

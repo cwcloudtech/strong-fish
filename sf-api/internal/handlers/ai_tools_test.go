@@ -1,7 +1,6 @@
 package handlers
 
 import (
-	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -127,8 +126,7 @@ func TestToolSfAPINeverForwardsCaller(t *testing.T) {
 	h, rec, done := newToolHandler(t)
 	defer done()
 
-	req := chatRequest()
-	req = req.WithContext(context.WithValue(req.Context(), toolKeyCtxKey{}, "minted-tool-key"))
+	req := withTestToolKey(chatRequest(), "minted-tool-key")
 	result := h.toolSfAPI(req, "GET", "/v1/training?status=active", nil, "")
 	out := parseToolResult(t, result)
 	if out["status"] != float64(http.StatusOK) {

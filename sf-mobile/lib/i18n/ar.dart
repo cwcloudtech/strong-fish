@@ -869,6 +869,7 @@ const Map<String, dynamic> ar = {
     'nameOrUsername': 'أدخل الاسم واللقب، أو اختر اسم مستخدم.',
     'copyFailed': 'تعذّر النسخ إلى الحافظة.',
     'apiKeyDescription': 'اذكر الغرض من هذا المفتاح.',
+    'apiKeyReserved': 'الأسماء التي تبدأ بـ "ai-agent-" محجوزة للمفاتيح المؤقتة لوكيل الذكاء الاصطناعي. يرجى اختيار اسم آخر.',
     'invalidExpiration': 'أدخل تاريخ انتهاء صالحاً.',
     'configTokenRequired': 'رمز مفتاح API مفقود.',
     'storageNotConfigured': 'أعدّ مساحة تخزين الفيديو الخاصة بك في الإعدادات قبل رفع فيديو.',
@@ -988,6 +989,8 @@ const Map<String, dynamic> ar = {
     'revokeTitle': 'إبطال هذا المفتاح؟',
     'revokeBody': 'سيتوقف "{{description}}" عن العمل فوراً، في كل مكان يُستخدم فيه.',
     'revoked': 'تم إبطال المفتاح.',
+    'agentKey': 'مفتاح مؤقت لوكيل الذكاء الاصطناعي',
+    'agentKeyHelp': 'أُنشئ لسؤال واحد إلى المساعد ويُحذف فور إجابته. أبطله لقطع وصول المساعد فورًا.',
   },
   'events': {
     'title': 'التقويم',

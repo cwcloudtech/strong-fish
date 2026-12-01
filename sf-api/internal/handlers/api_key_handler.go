@@ -52,11 +52,11 @@ func (h *ApiKeyHandler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// The ai-agent- prefix belongs to the assistant's short-lived tool keys,
-	// which the listing hides and the purge deletes: a member's key under it
-	// would vanish from their screen.
+	// which the purge deletes and the screens badge as the agent's: a member's
+	// own key under it would be mistaken for one, or purged.
 	if strings.HasPrefix(strings.TrimSpace(p.Description), models.ToolKeyPrefix) {
-		writeError(w, http.StatusBadRequest, "This description is reserved, please pick another one",
-			CodeApiKeyDescription)
+		writeError(w, http.StatusBadRequest,
+			"This name is reserved for the AI agent's temporary keys", CodeApiKeyReserved)
 		return
 	}
 

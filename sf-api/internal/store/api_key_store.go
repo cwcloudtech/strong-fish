@@ -53,16 +53,15 @@ func (s *ApiKeyStore) Create(ctx context.Context, userID, description string, ex
 	return key, token, nil
 }
 
-// ListByUser returns userID's keys, most recently created first. The AI
-// assistant's own short-lived keys (models.ToolKeyPrefix) are left out: they
-// are an implementation detail of one chat prompt, not a key the member made.
+// ListByUser returns userID's keys, most recently created first - the AI
+// assistant's short-lived ai-agent-* keys included, so the member sees them and
+// can revoke one even while the agent is still working.
 func (s *ApiKeyStore) ListByUser(ctx context.Context, userID string) ([]models.ApiKey, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT id, user_id, description, expires_at, created_at, updated_at
 		FROM api_keys WHERE user_id = $1
-		  AND left(description, length($2)) <> $2
 		ORDER BY created_at DESC
-	`, userID, models.ToolKeyPrefix)
+	`, userID)
 	if err != nil {
 		return nil, err
 	}

@@ -869,6 +869,7 @@ const Map<String, dynamic> en = {
     'nameOrUsername': 'Give a name and surname, or pick a username.',
     'copyFailed': 'Could not copy to the clipboard.',
     'apiKeyDescription': 'Please say what this key is for.',
+    'apiKeyReserved': 'Names starting with "ai-agent-" are reserved for the AI agent\'s temporary keys. Please pick another one.',
     'invalidExpiration': 'Please enter a valid expiration date.',
     'configTokenRequired': 'The API key token is missing.',
     'storageNotConfigured': 'Set up your own video storage in the settings before uploading a video.',
@@ -988,6 +989,8 @@ const Map<String, dynamic> en = {
     'revokeTitle': 'Revoke this key?',
     'revokeBody': '"{{description}}" will stop working immediately, everywhere it is used.',
     'revoked': 'The key has been revoked.',
+    'agentKey': 'AI agent temporary key',
+    'agentKeyHelp': 'Created for one question to the assistant and deleted as soon as it answers. Revoke it to cut the assistant\'s access at once.',
   },
   'events': {
     'title': 'Calendar',

@@ -12,6 +12,12 @@ import { useI18n } from "../../i18n/I18nContext";
 
 const EMPTY_FORM = { description: "", expiresAt: "" };
 
+// The assistant mints one of these per question it answers with tools and
+// deletes it as soon as it has answered. They are listed so the member sees
+// them and can revoke one - cutting the assistant's access mid-answer.
+const AGENT_KEY_PREFIX = "ai-agent-";
+const isAgentKey = (key) => (key.description || "").startsWith(AGENT_KEY_PREFIX);
+
 /**
  * A member's API keys: credentials that authenticate a script - or the mobile
  * app, enrolled by scanning a QR code - with an `X-Api-Key` header instead of
@@ -24,7 +30,7 @@ const EMPTY_FORM = { description: "", expiresAt: "" };
  * key id - there is nothing on the server left to fetch.
  */
 export default function ApiKeys() {
-  const { t } = useI18n();
+  const { t, tError } = useI18n();
   const [keys, setKeys] = useState(null);
   const [error, setError] = useState(null);
   const [form, setForm] = useState(EMPTY_FORM);
@@ -62,7 +68,7 @@ export default function ApiKeys() {
       setForm(EMPTY_FORM);
       await load();
     } catch (err) {
-      toast.error(typeof err === "string" ? err : t("errors.generic"), toastOptions);
+      toast.error(typeof err === "string" ? err : tError(err), toastOptions);
       setError(err);
     } finally {
       setBusy(false);
@@ -196,9 +202,25 @@ export default function ApiKeys() {
             <li className="sf-list-item" key={key.id}>
               <div style={{ flex: 1, minWidth: 0 }}>
                 <strong>{key.description}</strong>
+                {isAgentKey(key) ? (
+                  <Tooltip label={t("apiKeys.agentKeyHelp")}>
+                    <span className="sf-badge sf-badge-warning" style={{ marginLeft: "0.4rem" }}>
+                      {t("apiKeys.agentKey")}
+                    </span>
+                  </Tooltip>
+                ) : null}
                 <div className="sf-muted" style={{ fontSize: "0.85rem" }}>
                   {key.expiresAt
-                    ? t("apiKeys.expiresOn", { date: new Date(key.expiresAt).toLocaleDateString() })
+                    ? t("apiKeys.expiresOn", {
+                        // An agent key lives two hours: its expiry is a moment,
+                        // so it is shown to the minute, not just the day.
+                        date: isAgentKey(key)
+                          ? new Date(key.expiresAt).toLocaleString([], {
+                              dateStyle: "medium",
+                              timeStyle: "short",
+                            })
+                          : new Date(key.expiresAt).toLocaleDateString(),
+                      })
                     : t("apiKeys.neverExpires")}
                 </div>
               </div>

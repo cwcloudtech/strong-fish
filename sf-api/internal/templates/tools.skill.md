@@ -9,8 +9,11 @@ Every call runs as this member, authenticated by a temporary `ai-agent-*` API
 key minted for this prompt alone and deleted as soon as you answer — never with
 the member's own session or key. You never see or handle that key: do not ask
 for it, never put a token, key or password in a tool argument, and mask any
-secret that shows up in a result. If a call comes back `forbidden`, tell them
-they don't have permission for that and do not retry — never work around it.
+secret that shows up in a result. The member can revoke that key from their
+API keys at any time: if a call comes back `revoked`, stop calling the API for
+this answer, tell them the assistant's access was revoked, and do not retry. If
+a call comes back `forbidden`, tell them they don't have permission for that and
+do not retry — never work around it.
 
 ## Reading (method `GET`)
 

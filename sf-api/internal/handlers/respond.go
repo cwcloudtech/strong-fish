@@ -135,6 +135,7 @@ const (
 	CodeForbidden            = "errors.forbidden"
 	// API keys, and the CLI/mobile config built from one.
 	CodeApiKeyDescription   = "errors.apiKeyDescription"
+	CodeApiKeyReserved      = "errors.apiKeyReserved"
 	CodeInvalidExpiration   = "errors.invalidExpiration"
 	CodeConfigTokenRequired = "errors.configTokenRequired"
 	// Video uploads, and the member's own storage bucket they go to.

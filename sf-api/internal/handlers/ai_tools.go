@@ -255,6 +255,11 @@ func (h *AIHandler) toolWrite(r *http.Request, method, cleanPath, requestURI str
 // API's own guards decide what comes back; a 401/403 is handed to the model as
 // data rather than retried.
 func (h *AIHandler) selfCall(r *http.Request, method, requestURI string, body []byte) string {
+	key := toolKeyFrom(r.Context())
+	if key != nil && key.revoked.Load() {
+		// Revoked earlier in this prompt: no further call with it.
+		return toolKeyRevokedResult()
+	}
 	var reader io.Reader
 	if body != nil {
 		reader = bytes.NewReader(body)
@@ -271,8 +276,8 @@ func (h *AIHandler) selfCall(r *http.Request, method, requestURI string, body []
 	// converse), so the self-call acts as exactly this member. The member's own
 	// JWT or API key is never forwarded; with no minted key no credential is
 	// sent at all and the API's 401 reaches the model as data.
-	if key := toolKeyFrom(r.Context()); key != "" {
-		req.Header.Set("X-Api-Key", key)
+	if key != nil {
+		req.Header.Set("X-Api-Key", key.token)
 	}
 	// Keep the correlation id, so the chat turn and the call it made share one
 	// line of enquiry in the log.
@@ -287,6 +292,12 @@ func (h *AIHandler) selfCall(r *http.Request, method, requestURI string, body []
 	}
 	defer resp.Body.Close()
 
+	if resp.StatusCode == http.StatusUnauthorized && key != nil {
+		// The key was good when minted: a 401 now means it was revoked mid-prompt
+		// (the member deleted it from their key list) or has expired.
+		key.revoked.Store(true)
+		return toolKeyRevokedResult()
+	}
 	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
 		return aiToolJSON(map[string]any{
 			"status": resp.StatusCode, "forbidden": true,

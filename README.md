@@ -388,9 +388,15 @@ API key are not forwarded), and it is deleted as soon as the answer is done -
 success, error or panic. If that delete fails the key just expires after
 `SF_AI_TOOL_KEY_TTL_HOURS` (default 2; `expires_at` is a timestamp, checked to
 the second), and the member's next prompt purges their expired `ai-agent-*`
-leftovers. These keys are hidden from the key listing, and a member cannot
-create a key under that prefix. If minting fails the tools run with no
-credential at all and the model is handed the 401 as data.
+leftovers. These keys are **listed** on the API keys screen with an "AI agent
+temporary key" badge and their expiry to the minute, so the member sees them
+and stays in control: revoking one with the normal delete cuts the assistant's
+access at once, even mid-answer. The next tool call then gets a 401, the model
+is told the temporary key was revoked (stop calling the API, tell the member,
+don't retry), no further call is made with it, and the agent's own delete
+quietly finds it gone. A member cannot create a key under that prefix
+(`errors.apiKeyReserved`). If minting fails the tools run with no credential at
+all and the model is handed the 401 as data.
 
 The same key is what enrols a phone. `POST /v1/users/me/config/qr` and
 `/config/file` render it as

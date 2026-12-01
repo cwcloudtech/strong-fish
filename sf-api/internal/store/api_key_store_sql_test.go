@@ -8,9 +8,10 @@ import (
 	"strong-fish-api/internal/utils"
 )
 
-// TestToolKeyQueries: the assistant's ai-agent-* keys are hidden from the
-// member's listing, still authenticate until they expire (datetime precision),
-// and the purge deletes only expired ai-agent-* keys - never a member's own.
+// TestToolKeyQueries: the assistant's ai-agent-* keys show in the member's
+// listing, authenticate until they expire (datetime precision), can be revoked
+// by the member with the normal delete, and the purge deletes only expired
+// ai-agent-* keys - never a member's own.
 func TestToolKeyQueries(t *testing.T) {
 	pool := testPool(t)
 	ctx := context.Background()
@@ -20,15 +21,15 @@ func TestToolKeyQueries(t *testing.T) {
 	past := time.Now().Add(-time.Minute)
 	future := time.Now().Add(2 * time.Hour)
 
-	own, _, err := keys.Create(ctx, user, "my script", nil)
+	_, _, err := keys.Create(ctx, user, "my script", nil)
 	if err != nil {
 		t.Fatalf("Create own: %v", err)
 	}
-	ownExpired, _, err := keys.Create(ctx, user, "old script", &past)
+	_, _, err = keys.Create(ctx, user, "old script", &past)
 	if err != nil {
 		t.Fatalf("Create own expired: %v", err)
 	}
-	_, liveToken, err := keys.Create(ctx, user, "ai-agent-abc123", &future)
+	live, liveToken, err := keys.Create(ctx, user, "ai-agent-abc123", &future)
 	if err != nil {
 		t.Fatalf("Create live tool key: %v", err)
 	}
@@ -41,13 +42,17 @@ func TestToolKeyQueries(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListByUser: %v", err)
 	}
-	if len(listed) != 2 {
-		t.Fatalf("listed %d keys, want the member's 2 (tool keys hidden): %+v", len(listed), listed)
+	if len(listed) != 4 {
+		t.Fatalf("listed %d keys, want all 4 (tool keys shown): %+v", len(listed), listed)
 	}
+	shown := false
 	for _, k := range listed {
-		if k.ID != own.ID && k.ID != ownExpired.ID {
-			t.Errorf("listing shows a tool key: %+v", k)
+		if k.ID == live.ID && k.Description == "ai-agent-abc123" && k.ExpiresAt != nil {
+			shown = true
 		}
+	}
+	if !shown {
+		t.Errorf("the live tool key should be listed with its expiry: %+v", listed)
 	}
 
 	if _, err := keys.VerifyHash(ctx, utils.HashToken(liveToken)); err != nil {
@@ -72,6 +77,20 @@ func TestToolKeyQueries(t *testing.T) {
 	}
 	rows.Close()
 	want := []string{"ai-agent-abc123", "my script", "old script"}
+	defer func() {
+		// The member revokes the live tool key mid-prompt with the normal delete;
+		// it stops authenticating at once, and the agent's own delete then finds
+		// it gone.
+		if err := keys.Delete(ctx, user, live.ID); err != nil {
+			t.Fatalf("member delete of a tool key: %v", err)
+		}
+		if _, err := keys.VerifyHash(ctx, utils.HashToken(liveToken)); err != ErrNotFound {
+			t.Errorf("a revoked tool key should not authenticate: %v", err)
+		}
+		if err := keys.Delete(ctx, user, live.ID); err != ErrNotFound {
+			t.Errorf("second delete should be ErrNotFound, got %v", err)
+		}
+	}()
 	if len(remaining) != len(want) {
 		t.Fatalf("after purge: %v, want %v", remaining, want)
 	}

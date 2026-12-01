@@ -844,6 +844,7 @@ const fr = {
     nameOrUsername: "Indiquez des nom et prénom, ou choisissez un pseudo.",
     copyFailed: "Impossible de copier dans le presse-papiers.",
     apiKeyDescription: "Merci d'indiquer à quoi sert cette clé.",
+    apiKeyReserved: "Les noms commençant par \"ai-agent-\" sont réservés aux clés temporaires de l'agent IA. Merci d'en choisir un autre.",
     invalidExpiration: "Merci de saisir une date d'expiration valide.",
     configTokenRequired: "Le jeton de la clé d'API est manquant.",
     storageNotConfigured: "Configurez votre propre stockage vidéo dans les paramètres avant d'envoyer une vidéo.",
@@ -965,6 +966,8 @@ const fr = {
     revokeTitle: "Révoquer cette clé ?",
     revokeBody: "« {{description}} » cessera de fonctionner immédiatement, partout où elle est utilisée.",
     revoked: "La clé a été révoquée.",
+    agentKey: "Clé temporaire de l'agent IA",
+    agentKeyHelp: "Créée pour une seule question à l'assistant et supprimée dès qu'il a répondu. Révoquez-la pour couper immédiatement son accès.",
   },
   events: {
     title: "Calendrier",

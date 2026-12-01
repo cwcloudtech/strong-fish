@@ -29,9 +29,10 @@ type ApiKeyCreated struct {
 
 // ToolKeyPrefix names the short-lived keys the AI assistant mints for its own
 // tool calls: one per chat prompt, "ai-agent-" + 6 random [a-z0-9], valid for
-// SF_AI_TOOL_KEY_TTL_HOURS and deleted as soon as the answer is done. A member
-// cannot create a key under this prefix, and these keys are hidden from the
-// key listing, so the prefix alone says a key is the assistant's.
+// SF_AI_TOOL_KEY_TTL_HOURS and deleted as soon as the answer is done. They are
+// listed like any key (the member may revoke one mid-prompt), and a member
+// cannot create a key under this prefix, so the prefix alone says a key is the
+// assistant's.
 const ToolKeyPrefix = "ai-agent-"
 
 // ToolKeyPattern is the exact shape of an assistant key's description (a SQL
