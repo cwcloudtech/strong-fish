@@ -239,9 +239,12 @@ func main() {
 		WithMemberContext(oneRMStore, programStore, programHandler).
 		// The assistant's tool calls this very API over loopback, as the member,
 		// so it never leaves the host or meets the corporate proxy.
-		WithLoopback("http://127.0.0.1:" + cfg.Port).
+		WithLoopback("http://127.0.0.1:"+cfg.Port).
 		// So an export the assistant generates comes back as a temporary download link.
-		WithDownloads(aiDownloadStore)
+		WithDownloads(aiDownloadStore).
+		// Its tool calls authenticate with a short-lived ai-agent-* key minted per
+		// prompt and deleted after the answer - never the member's own credential.
+		WithToolKeys(apiKeyStore, cfg.AIToolKeyTTL)
 	// The two know each other: the device screens ask the model for a reading
 	// of the last ninety days, and the chat is told what the last day looked
 	// like. Wired here rather than in a constructor, because neither can be

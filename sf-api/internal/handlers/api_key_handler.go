@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -48,6 +49,14 @@ func (h *ApiKeyHandler) Create(w http.ResponseWriter, r *http.Request) {
 	}
 	if utils.IsBlank(p.Description) {
 		writeError(w, http.StatusBadRequest, "Please describe what this key is for", CodeApiKeyDescription)
+		return
+	}
+	// The ai-agent- prefix belongs to the assistant's short-lived tool keys,
+	// which the listing hides and the purge deletes: a member's key under it
+	// would vanish from their screen.
+	if strings.HasPrefix(strings.TrimSpace(p.Description), models.ToolKeyPrefix) {
+		writeError(w, http.StatusBadRequest, "This description is reserved, please pick another one",
+			CodeApiKeyDescription)
 		return
 	}
 

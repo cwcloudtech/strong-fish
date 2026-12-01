@@ -1,0 +1,123 @@
+package handlers
+
+import (
+	"context"
+	"crypto/rand"
+	"log/slog"
+	"math/big"
+	"net/http"
+	"time"
+
+	"strong-fish-api/internal/middleware"
+	"strong-fish-api/internal/models"
+)
+
+// The assistant's tool calls never carry the member's own credential (their
+// session JWT or their API key). For each prompt that offers tools, a dedicated
+// short-lived API key is minted for the member, the loopback calls authenticate
+// with it in X-Api-Key, and it is deleted the moment the answer is done -
+// success, error or panic alike. If the delete fails the key simply expires
+// (SF_AI_TOOL_KEY_TTL_HOURS), and the next prompt purges it.
+//
+// Fail closed: when no key can be minted the tools run with no credential at
+// all, the API answers 401, and the model is told so as data. There is never a
+// fallback to the member's own credential.
+
+// DefaultToolKeyTTL is how long an assistant key lives when it is not deleted
+// first (SF_AI_TOOL_KEY_TTL_HOURS unset).
+const DefaultToolKeyTTL = 2 * time.Hour
+
+// toolKeyCleanupTimeout bounds the post-answer delete, which runs on a context
+// detached from the request's so a client that hung up still gets its key
+// revoked.
+const toolKeyCleanupTimeout = 5 * time.Second
+
+const toolKeySuffixLen = 6
+
+const toolKeyAlphabet = "abcdefghijklmnopqrstuvwxyz0123456789"
+
+// toolKeyStore is the part of store.ApiKeyStore the assistant's keys need -
+// narrow so the tests can stand a fake in.
+type toolKeyStore interface {
+	Create(ctx context.Context, userID, description string, expiresAt *time.Time) (models.ApiKey, string, error)
+	Delete(ctx context.Context, userID, id string) error
+	PurgeExpiredToolKeys(ctx context.Context, userID string) error
+}
+
+// toolKeyCtxKey carries the minted plaintext token from converse down to
+// selfCall, inside the request's context.
+type toolKeyCtxKey struct{}
+
+// WithToolKeys wires the API-key store the assistant mints its per-prompt tool
+// keys in, and their lifetime (<= 0 means DefaultToolKeyTTL). Without it the
+// tools get no credential at all.
+func (h *AIHandler) WithToolKeys(keys toolKeyStore, ttl time.Duration) *AIHandler {
+	if ttl <= 0 {
+		ttl = DefaultToolKeyTTL
+	}
+	h.toolKeys, h.toolKeyTTL = keys, ttl
+	return h
+}
+
+// newToolKeyName is "ai-agent-" + 6 crypto-random [a-z0-9].
+func newToolKeyName() (string, error) {
+	suffix := make([]byte, toolKeySuffixLen)
+	max := big.NewInt(int64(len(toolKeyAlphabet)))
+	for i := range suffix {
+		n, err := rand.Int(rand.Reader, max)
+		if err != nil {
+			return "", err
+		}
+		suffix[i] = toolKeyAlphabet[n.Int64()]
+	}
+	return models.ToolKeyPrefix + string(suffix), nil
+}
+
+// withToolKey mints the prompt's tool key and returns the request carrying it
+// in its context, plus the release that deletes it. release is always non-nil
+// and safe to defer. On any failure the request comes back without a key (the
+// tools then send no credential).
+func (h *AIHandler) withToolKey(r *http.Request) (*http.Request, func()) {
+	noop := func() {}
+	userID, ok := middleware.UserIDFromContext(r.Context())
+	if !ok || h.toolKeys == nil {
+		return r, noop
+	}
+	ctx := r.Context()
+
+	// Leftovers of earlier prompts whose delete failed: ours only, expired only.
+	if err := h.toolKeys.PurgeExpiredToolKeys(ctx, userID); err != nil {
+		slog.Warn("ai: could not purge expired tool keys", "userId", userID, "error", err)
+	}
+
+	name, err := newToolKeyName()
+	if err != nil {
+		slog.Error("ai: could not name a tool key", "error", err)
+		return r, noop
+	}
+	ttl := h.toolKeyTTL
+	if ttl <= 0 {
+		ttl = DefaultToolKeyTTL
+	}
+	expiresAt := time.Now().Add(ttl)
+	key, token, err := h.toolKeys.Create(ctx, userID, name, &expiresAt)
+	if err != nil || token == "" {
+		slog.Error("ai: could not mint a tool key; tools run unauthenticated", "userId", userID, "error", err)
+		return r, noop
+	}
+
+	release := func() {
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), toolKeyCleanupTimeout)
+		defer cancel()
+		if err := h.toolKeys.Delete(cleanup, userID, key.ID); err != nil {
+			slog.Warn("ai: could not delete the tool key; it will expire", "keyId", key.ID, "error", err)
+		}
+	}
+	return r.WithContext(context.WithValue(ctx, toolKeyCtxKey{}, token)), release
+}
+
+// toolKeyFrom is the prompt's tool key, or "" when none was minted.
+func toolKeyFrom(ctx context.Context) string {
+	token, _ := ctx.Value(toolKeyCtxKey{}).(string)
+	return token
+}

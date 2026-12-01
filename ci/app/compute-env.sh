@@ -16,6 +16,9 @@ export SF_CWCLOUD_CONSOLE_URL="${SF_CWCLOUD_CONSOLE_URL:-https://console.cwcloud
 export SF_CORS_ENABLED="off"
 export SF_MAX_IMAGE_SIZE="2097152"
 export SF_ACTIVATION_MODE="email"
+# Lifetime of the assistant's per-prompt ai-agent-* tool key (swept into
+# .env.sf.api by deploy.sh's SF_ grep). Default 2 in code.
+export SF_AI_TOOL_KEY_TTL_HOURS="${SF_AI_TOOL_KEY_TTL_HOURS:-2}"
 
 # Discord webhook for the API's own event notifications (sign-in/out, finished
 # sessions, new posts). It reuses DISCORD_TOKEN_PUBLIC - the same runner secret

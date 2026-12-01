@@ -380,6 +380,18 @@ the web app shows it in a modal that does not come back.
 sent: a client that sent a key meant to use it, and quietly authenticating it as
 whoever the bearer token belongs to would be worse than a 401.
 
+The AI assistant's tool calls go through the same mechanism, but **never with
+the member's own credential**. For each prompt that offers tools, the API mints
+a dedicated key for the member, named `ai-agent-` + 6 random `[a-z0-9]`, the
+loopback `strong_fish_api` calls send it in `X-Api-Key` (the member's JWT and
+API key are not forwarded), and it is deleted as soon as the answer is done -
+success, error or panic. If that delete fails the key just expires after
+`SF_AI_TOOL_KEY_TTL_HOURS` (default 2; `expires_at` is a timestamp, checked to
+the second), and the member's next prompt purges their expired `ai-agent-*`
+leftovers. These keys are hidden from the key listing, and a member cannot
+create a key under that prefix. If minting fails the tools run with no
+credential at all and the model is handed the 401 as data.
+
 The same key is what enrols a phone. `POST /v1/users/me/config/qr` and
 `/config/file` render it as
 

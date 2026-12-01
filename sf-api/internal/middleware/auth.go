@@ -132,3 +132,10 @@ func jsonErrorCode(w http.ResponseWriter, status int, message, code string) {
 	}
 	_ = json.NewEncoder(w).Encode(body)
 }
+
+// ContextWithUserID returns ctx carrying userID as the authenticated caller -
+// what Auth does on a verified request, for code (and tests) that must act as
+// a known member.
+func ContextWithUserID(ctx context.Context, userID string) context.Context {
+	return context.WithValue(ctx, userIDKey, userID)
+}

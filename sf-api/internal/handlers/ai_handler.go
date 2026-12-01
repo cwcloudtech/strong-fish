@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 
@@ -60,6 +61,11 @@ type AIHandler struct {
 	// training session as PDF/PNG) so the agent can hand the member a temporary
 	// download link. Nil leaves exports link-less (the tool just names the file).
 	downloads *aidownload.Store
+	// toolKeys mints the short-lived ai-agent-* API key each tool-offering
+	// prompt's loopback calls authenticate with (see ai_tool_key.go), and
+	// toolKeyTTL is how long one lives if its post-answer delete fails.
+	toolKeys   toolKeyStore
+	toolKeyTTL time.Duration
 }
 
 func NewAIHandler(connections *store.AIStore, users *store.UserStore, audit *store.AuditStore, uiBaseURL string) *AIHandler {
@@ -964,6 +970,14 @@ const maxToolRounds = 4
 // is a plain chat.
 func (h *AIHandler) converse(r *http.Request, connection models.AIConnection,
 	request ai.Request) (ai.Response, error) {
+	// Tools authenticate with a key minted for this prompt alone, never with
+	// the member's own credential; it is deleted when the answer is done,
+	// whether it succeeded, failed or panicked.
+	if len(request.Tools) > 0 {
+		var release func()
+		r, release = h.withToolKey(r)
+		defer release()
+	}
 	var spent ai.Usage
 	for round := 0; round < maxToolRounds; round++ {
 		answer, err := h.client.Ask(r.Context(), connection, request)

@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -119,13 +120,16 @@ func TestToolSfAPIRejectsUnsafePaths(t *testing.T) {
 	}
 }
 
-// TestToolSfAPIForwardsCaller: a read runs as the member - their own
-// Authorization and X-Api-Key travel on the self-call.
-func TestToolSfAPIForwardsCaller(t *testing.T) {
+// TestToolSfAPINeverForwardsCaller: a read runs with the prompt's minted tool
+// key in X-Api-Key - and the member's own Authorization and X-Api-Key never
+// travel on the self-call.
+func TestToolSfAPINeverForwardsCaller(t *testing.T) {
 	h, rec, done := newToolHandler(t)
 	defer done()
 
-	result := h.toolSfAPI(chatRequest(), "GET", "/v1/training?status=active", nil, "")
+	req := chatRequest()
+	req = req.WithContext(context.WithValue(req.Context(), toolKeyCtxKey{}, "minted-tool-key"))
+	result := h.toolSfAPI(req, "GET", "/v1/training?status=active", nil, "")
 	out := parseToolResult(t, result)
 	if out["status"] != float64(http.StatusOK) {
 		t.Fatalf("expected status 200 in the result, got %v", out["status"])
@@ -139,11 +143,23 @@ func TestToolSfAPIForwardsCaller(t *testing.T) {
 	if rec.path != "/v1/training?status=active" {
 		t.Errorf("path = %q, want /v1/training?status=active", rec.path)
 	}
-	if rec.auth != "Bearer member-token" {
-		t.Errorf("Authorization not forwarded: %q", rec.auth)
+	if rec.auth != "" {
+		t.Errorf("the member's Authorization was forwarded: %q", rec.auth)
 	}
-	if rec.apiKey != "member-key" {
-		t.Errorf("X-Api-Key not forwarded: %q", rec.apiKey)
+	if rec.apiKey != "minted-tool-key" {
+		t.Errorf("X-Api-Key = %q, want the minted tool key", rec.apiKey)
+	}
+}
+
+// TestToolSfAPIFailsClosedWithoutKey: with no minted key, the self-call carries
+// no credential at all - never a fallback to the member's own.
+func TestToolSfAPIFailsClosedWithoutKey(t *testing.T) {
+	h, rec, done := newToolHandler(t)
+	defer done()
+
+	h.toolSfAPI(chatRequest(), "GET", "/v1/training", nil, "")
+	if rec.auth != "" || rec.apiKey != "" {
+		t.Errorf("credential sent without a minted key: auth=%q key=%q", rec.auth, rec.apiKey)
 	}
 }
 

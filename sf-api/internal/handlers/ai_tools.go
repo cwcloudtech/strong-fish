@@ -156,7 +156,7 @@ func (h *AIHandler) runTool(r *http.Request, call ai.ToolCall) string {
 // confirmed write.
 //
 // Three things are pinned rather than trusted:
-//   - the path must be relative and under /v1/, so the member's token can never
+//   - the path must be relative and under /v1/, so the tool key can never
 //     be pointed at another host;
 //   - a write must be on the allowlist, so a guessed POST cannot reach an
 //     endpoint recording a session was never meant to touch;
@@ -250,9 +250,10 @@ func (h *AIHandler) toolWrite(r *http.Request, method, cleanPath, requestURI str
 }
 
 // selfCall makes the loopback request as the signed-in member and returns the
-// response as a JSON string the model reads. It forwards whatever credential
-// authenticated the chat, so the API's own guards decide what comes back; a
-// 401/403 is handed to the model as data rather than retried.
+// response as a JSON string the model reads. It authenticates with the
+// prompt's short-lived tool key (never the caller's own credential), so the
+// API's own guards decide what comes back; a 401/403 is handed to the model as
+// data rather than retried.
 func (h *AIHandler) selfCall(r *http.Request, method, requestURI string, body []byte) string {
 	var reader io.Reader
 	if body != nil {
@@ -266,13 +267,12 @@ func (h *AIHandler) selfCall(r *http.Request, method, requestURI string, body []
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	// Forward the caller's own credential; the self-call then acts as exactly
-	// this member and nobody else.
-	if key := r.Header.Get("X-Api-Key"); key != "" {
+	// Authenticate with this prompt's own short-lived ai-agent-* key (minted in
+	// converse), so the self-call acts as exactly this member. The member's own
+	// JWT or API key is never forwarded; with no minted key no credential is
+	// sent at all and the API's 401 reaches the model as data.
+	if key := toolKeyFrom(r.Context()); key != "" {
 		req.Header.Set("X-Api-Key", key)
-	}
-	if auth := r.Header.Get("Authorization"); auth != "" {
-		req.Header.Set("Authorization", auth)
 	}
 	// Keep the correlation id, so the chat turn and the call it made share one
 	// line of enquiry in the log.

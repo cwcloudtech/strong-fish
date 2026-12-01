@@ -53,13 +53,16 @@ func (s *ApiKeyStore) Create(ctx context.Context, userID, description string, ex
 	return key, token, nil
 }
 
-// ListByUser returns userID's keys, most recently created first.
+// ListByUser returns userID's keys, most recently created first. The AI
+// assistant's own short-lived keys (models.ToolKeyPrefix) are left out: they
+// are an implementation detail of one chat prompt, not a key the member made.
 func (s *ApiKeyStore) ListByUser(ctx context.Context, userID string) ([]models.ApiKey, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT id, user_id, description, expires_at, created_at, updated_at
 		FROM api_keys WHERE user_id = $1
+		  AND left(description, length($2)) <> $2
 		ORDER BY created_at DESC
-	`, userID)
+	`, userID, models.ToolKeyPrefix)
 	if err != nil {
 		return nil, err
 	}
@@ -87,6 +90,19 @@ func (s *ApiKeyStore) Delete(ctx context.Context, userID, id string) error {
 		return ErrNotFound
 	}
 	return nil
+}
+
+// PurgeExpiredToolKeys deletes userID's expired AI-assistant keys - leftovers
+// of a prompt whose post-answer delete failed. Only keys whose description has
+// the assistant's exact shape (models.ToolKeyPattern) and a past expiry go; a
+// key the member created is never touched.
+func (s *ApiKeyStore) PurgeExpiredToolKeys(ctx context.Context, userID string) error {
+	_, err := s.pool.Exec(ctx, `
+		DELETE FROM api_keys
+		WHERE user_id = $1 AND description ~ $2
+		  AND expires_at IS NOT NULL AND expires_at <= now()
+	`, userID, models.ToolKeyPattern)
+	return err
 }
 
 // VerifyHash resolves the user a still-valid (non-expired) key belongs to,

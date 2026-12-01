@@ -92,6 +92,10 @@ type Config struct {
 	AIDownloadTTL      time.Duration
 	AIDownloadMaxBytes int64
 	AIDownloadSweep    time.Duration
+	// AIToolKeyTTL is how long the assistant's per-prompt ai-agent-* API key
+	// lives if it is not deleted when the answer is done
+	// (SF_AI_TOOL_KEY_TTL_HOURS, default 2).
+	AIToolKeyTTL time.Duration
 	// OTELEndpoint is the single collector traces, logs and metrics are all
 	// pushed to. Blank disables export - logs still go to stdout/stderr, and
 	// /v1/metrics still serves, so a deployment with no collector is fully
@@ -223,6 +227,10 @@ func Load() Config {
 	if m, err := strconv.Atoi(os.Getenv("SF_AI_DOWNLOAD_SWEEP_MINUTES")); err == nil && m > 0 {
 		aiDownloadSweep = time.Duration(m) * time.Minute
 	}
+	aiToolKeyTTL := 2 * time.Hour
+	if hours, err := strconv.Atoi(utils.GetEnv("SF_AI_TOOL_KEY_TTL_HOURS", "2")); err == nil && hours > 0 {
+		aiToolKeyTTL = time.Duration(hours) * time.Hour
+	}
 
 	return Config{
 		Port:                     utils.GetEnv("PORT", "8080"),
@@ -274,6 +282,7 @@ func Load() Config {
 		AIDownloadTTL:            aiDownloadTTL,
 		AIDownloadMaxBytes:       aiDownloadMaxBytes,
 		AIDownloadSweep:          aiDownloadSweep,
+		AIToolKeyTTL:             aiToolKeyTTL,
 		OTELEndpoint:             os.Getenv("SF_OTEL_ENDPOINT"),
 		OTELProto:                utils.GetEnv("SF_OTEL_PROTO", "otlp/grpc"),
 		AboutURL:                 utils.GetEnv("SF_ABOUT_URL", "https://doc.strong-fish.com/docs/about"),
