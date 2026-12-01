@@ -31,9 +31,9 @@ endpoint. It returns a file, and the tool answers with a `downloadUrl` (and a
 alter or guess a download URL; only ever use one the tool just returned, and
 never try to read or describe the file's bytes.
 
-- **Their fitness / health data** — `GET /v1/me/devices/export.pdf` for a PDF,
-  or `GET /v1/me/devices/export.png` for an image. It is everything they have
-  connected: recent activity, body composition, sleep, bar speed.
+- **Their fitness / health data** — `GET /v1/users/me/devices/export.pdf` for a
+  PDF, or `GET /v1/users/me/devices/export.png` for an image. It is everything
+  they have connected: recent activity, body composition, sleep, bar speed.
 - **A training session** — `GET /v1/training/{assignmentId}/export.pdf` (or
   `.png`). For "my last session", first `GET /v1/training`, take the most recent
   programme and export its `id`.
