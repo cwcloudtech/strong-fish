@@ -114,10 +114,9 @@ func EndpointDocs() map[string]openapi.EndpointDoc {
 		"POST /v1/users/me/devices/{provider}/pair":            body(pairPayload{}),
 		"POST /v1/users/me/devices/{provider}/google":          body(googlePairPayload{}),
 		"POST /v1/users/me/devices/{provider}/pair-key":        body(keyPairPayload{}),
-		"GET /v1/users/me/devices/{provider}/steps":            rangeQ,
-		"GET /v1/users/me/devices/{provider}/heart-rate":       rangeQ,
+		"GET /v1/users/me/devices/steps":                       rangeQ,
+		"GET /v1/users/me/devices/heart-rate":                  rangeQ,
 		"GET /v1/users/me/devices/{provider}/body-composition": rangeQ,
-		"GET /v1/users/me/devices/{provider}/sleep":            rangeQ,
 		"GET /v1/users/me/devices/{provider}/nutrition":        rangeQ,
 
 		// --- the member's own storages (video buckets) ---

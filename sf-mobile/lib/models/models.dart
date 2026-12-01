@@ -520,6 +520,19 @@ class BodyMeasure {
 }
 
 /// One day's step count.
+/// A tracker that failed or had nothing while the merged steps/heart chart was
+/// built from the others, for the debug console - the same shape as SleepIssue.
+class DeviceIssue {
+  final String provider;
+  final String error;
+  const DeviceIssue({this.provider = '', this.error = ''});
+
+  factory DeviceIssue.fromJson(Map<String, dynamic> json) => DeviceIssue(
+        provider: _toString(json['provider']),
+        error: _toString(json['error']),
+      );
+}
+
 class StepDay {
   final String date;
   final int steps;
@@ -579,6 +592,10 @@ class HeartSeries {
   /// just cover less than the question did.
   final bool clamped;
 
+  /// On the merged read, the trackers that failed or had nothing while the
+  /// chart was built from the others. Empty on the per-provider read.
+  final List<DeviceIssue> issues;
+
   const HeartSeries({
     this.provider = '',
     this.range = '',
@@ -586,6 +603,7 @@ class HeartSeries {
     this.averageBpm = 0,
     this.peakBpm = 0,
     this.clamped = false,
+    this.issues = const [],
   });
 
   factory HeartSeries.fromJson(Map<String, dynamic> json) => HeartSeries(
@@ -597,6 +615,9 @@ class HeartSeries {
         averageBpm: _toInt(json['averageBpm']),
         peakBpm: _toInt(json['peakBpm']),
         clamped: json['clamped'] == true,
+        issues: (json['issues'] as List? ?? [])
+            .map((item) => DeviceIssue.fromJson(Map<String, dynamic>.from(item as Map)))
+            .toList(),
       );
 }
 
@@ -614,6 +635,10 @@ class StepSeries {
   final int total;
   final int dailyAverage;
 
+  /// On the merged read, the trackers that failed or had nothing while the
+  /// chart was built from the others. Empty on the per-provider read.
+  final List<DeviceIssue> issues;
+
   const StepSeries({
     this.provider = '',
     this.range = '',
@@ -622,6 +647,7 @@ class StepSeries {
     this.days = const [],
     this.total = 0,
     this.dailyAverage = 0,
+    this.issues = const [],
   });
 
   factory StepSeries.fromJson(Map<String, dynamic> json) => StepSeries(
@@ -634,6 +660,9 @@ class StepSeries {
             .toList(),
         total: _toInt(json['total']),
         dailyAverage: _toInt(json['dailyAverage']),
+        issues: (json['issues'] as List? ?? [])
+            .map((item) => DeviceIssue.fromJson(Map<String, dynamic>.from(item as Map)))
+            .toList(),
       );
 }
 

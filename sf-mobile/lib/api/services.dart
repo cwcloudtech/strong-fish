@@ -464,11 +464,17 @@ class SfApi {
   }
 
 
+  /// Steps merged across every connected tracker: the API takes, for each day
+  /// in the window, the largest count any of them recorded - so a day Garmin
+  /// logged but Google Health did not still shows. No provider in the path; the
+  /// unification lives in the API, the same endpoint the web app calls. The
+  /// trackers that failed or had nothing come back in `issues`, for the console.
+  ///
   /// [range] is one of 24h, 48h, week, month, 90d - the API names the windows,
   /// so the phone and the web app cannot mean different things by "a month".
-  Future<StepSeries> deviceSteps(String provider, String range, {String userId = ''}) async {
+  Future<StepSeries> deviceStepsAll(String range, {String userId = ''}) async {
     final response = await client.dio.get(
-      '${_deviceBase(userId)}/$provider/steps',
+      '${_deviceBase(userId)}/steps',
       queryParameters: {'range': range},
     );
     return StepSeries.fromJson(_map(response.data));
@@ -496,10 +502,13 @@ class SfApi {
     return path;
   }
 
-  /// The same days of the same range, as heart rate.
-  Future<HeartSeries> deviceHeartRate(String provider, String range, {String userId = ''}) async {
+  /// Heart rate merged across every connected tracker, the counterpart of
+  /// [deviceStepsAll]: the API keeps, per day, the reading whose peak was
+  /// highest. No provider in the path - the unification is the API's, shared
+  /// with the web app - and the failed trackers come back in `issues`.
+  Future<HeartSeries> deviceHeartRateAll(String range, {String userId = ''}) async {
     final response = await client.dio.get(
-      '${_deviceBase(userId)}/$provider/heart-rate',
+      '${_deviceBase(userId)}/heart-rate',
       queryParameters: {'range': range},
     );
     return HeartSeries.fromJson(_map(response.data));
@@ -530,13 +539,6 @@ class SfApi {
     final measures = _map(response.data)['measures'];
     if (measures is! List) return const [];
     return measures.map((item) => BodyMeasure.fromJson(_map(item))).toList();
-  }
-
-  /// The last seven nights from the chosen provider: a bar a night, each read
-  /// good/fair/poor from how long was slept.
-  Future<SleepWeek> deviceSleep(String provider, {String userId = ''}) async {
-    final response = await client.dio.get('${_deviceBase(userId)}/$provider/sleep');
-    return SleepWeek.fromJson(_map(response.data));
   }
 
   /// The week of sleep from the best connected tracker, falling through the

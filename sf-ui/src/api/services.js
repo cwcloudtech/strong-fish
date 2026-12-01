@@ -106,18 +106,15 @@ export const devices = {
   // this tab or a new one.
   authorizeUrl: (provider) => body(client.get(`/users/me/devices/${provider}/authorize`)),
   disconnect: (provider) => body(client.delete(`/users/me/devices/${provider}`)),
-  // range is one of 24h, 48h, week, month, 90d - the API names the windows so
-  // the clients cannot disagree about what "a month" means. userId, when given,
-  // reads another member's data (a coach or nutritionist on their profile).
-  steps: (provider, range, userId) =>
-    body(client.get(`${deviceBase(userId)}/${provider}/steps`, { params: { range } })),
-  heartRate: (provider, range, userId) =>
-    body(client.get(`${deviceBase(userId)}/${provider}/heart-rate`, { params: { range } })),
   // The merged activity: the day's highest steps / heart rate across every
   // connected tracker (a phone and a watch each miss what the other caught), so
-  // the chart is the member's real day. The response lists, in `issues`, the
+  // the chart is the member's real day. range is one of 24h, 48h, week, month,
+  // 90d - the API names the windows so the clients cannot disagree about what
+  // "a month" means. userId, when given, reads another member's data (a coach
+  // or nutritionist on their profile). The response lists, in `issues`, the
   // providers that could not be read - for the troubleshoot console - so one
-  // tracker's outage never blanks the chart the others can fill.
+  // tracker's outage never blanks the chart the others can fill. The merge is
+  // the API's; there is no per-provider read.
   stepsAll: (range, userId) =>
     body(client.get(`${deviceBase(userId)}/steps`, { params: { range } })),
   heartRateAll: (range, userId) =>
@@ -126,10 +123,6 @@ export const devices = {
   // panel is "where am I now".
   bodyComposition: (provider, userId) =>
     body(client.get(`${deviceBase(userId)}/${provider}/body-composition`)),
-  // The last seven nights from the chosen provider: a bar a night, each read
-  // good/fair/poor from how long was slept.
-  sleep: (provider, userId) =>
-    body(client.get(`${deviceBase(userId)}/${provider}/sleep`)),
   // The week of sleep from the best connected tracker, falling through the
   // priority order (Google Health/Fitbit, then Withings, then Garmin) when one
   // errors or has nothing. The response names the source it used and lists, in

@@ -285,31 +285,24 @@ class _DeviceLinksSectionState extends ConsumerState<DeviceLinksSection> with Wi
             ),
           ]),
           Text(t('devices.subtitle'), style: Theme.of(context).textTheme.bodySmall),
-          // The data first - the numbers a member comes back to read. Each
-          // connected provider shows what it can; the AI's reading of the lot
-          // sits at the end, and the pair/unpair controls below that.
+          // The data first - the numbers a member comes back to read. Steps and
+          // heart rate once, merged across every tracker by the API; the AI's
+          // reading of the lot sits at the end, and the pair/unpair controls
+          // below that.
+          if (activitySource != null) ...[
+            const SizedBox(height: 12),
+            _StepPanel(
+              range: _range,
+              onRange: (value) => setState(() => _range = value),
+              userId: _member,
+            ),
+          ],
+          // Body composition stays per scale: it is the latest reading of one
+          // device, not a series to merge.
           for (final connection in connections)
-            if (connection.connected) ...[
+            if (connection.connected && connection.bodyCompositionSource) ...[
               const SizedBox(height: 12),
-              if (connection.activitySource)
-                _StepPanel(
-                  provider: connection.provider,
-                  range: _range,
-                  onRange: (value) => setState(() => _range = value),
-                  userId: _member,
-                ),
-              if (!connection.activitySource &&
-                  activitySource != null &&
-                  connection.can('activity'))
-                Padding(
-                  padding: const EdgeInsets.only(top: 6),
-                  child: Text(
-                    t('devices.activityFrom', {'provider': t('devices.provider.$activitySource')}),
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                ),
-              if (connection.bodyCompositionSource)
-                _BodyCompositionPanel(provider: connection.provider, userId: _member),
+              _BodyCompositionPanel(provider: connection.provider, userId: _member),
             ],
           // Nutrition, just under the activity and body data and before the bar
           // speed: the energy and protein logged, and the daily targets. Shown
@@ -423,15 +416,17 @@ class _DeviceLinksSectionState extends ConsumerState<DeviceLinksSection> with Wi
   }
 }
 
-/// One provider's step counts, in whichever window the member picks. The window
-/// is owned by the parent card, so the one export button there sends the same
-/// range this chart shows.
+/// Steps and heart rate, merged across every connected tracker, in whichever
+/// window the member picks. The window is owned by the parent card, so the one
+/// export button there sends the same range this chart shows.
+///
+/// No provider: the API unifies the trackers (the largest count each day), so
+/// this reads the one merged series rather than one panel per watch.
 class _StepPanel extends ConsumerStatefulWidget {
-  final String provider;
   final String range;
   final ValueChanged<String> onRange;
   final String userId;
-  const _StepPanel({required this.provider, required this.range, required this.onRange, this.userId = ''});
+  const _StepPanel({required this.range, required this.onRange, this.userId = ''});
 
   @override
   ConsumerState<_StepPanel> createState() => _StepPanelState();
@@ -461,13 +456,18 @@ class _StepPanelState extends ConsumerState<_StepPanel> {
       _loading = true;
       _error = '';
     });
-    // Apart, deliberately. The provider reaches back ninety days for steps
-    // and only fourteen for heart rate, so one of the two is expected to be
-    // thinner on the wider views - and a single failed call must never blank
-    // the steps the member came for.
+    // Apart, deliberately. The window reaches back ninety days for steps and
+    // only fourteen for heart rate, so one of the two is expected to be thinner
+    // on the wider views - and a single failed call must never blank the steps
+    // the member came for. Each is the merge across every tracker; the ones
+    // that failed come back in `issues`, logged to the troubleshoot console the
+    // way the sleep panel logs its own.
     final api = ref.read(apiProvider);
     try {
-      final steps = await api.deviceSteps(widget.provider, widget.range, userId: widget.userId);
+      final steps = await api.deviceStepsAll(widget.range, userId: widget.userId);
+      for (final issue in steps.issues) {
+        debugPrint('[steps:${issue.provider}] ${issue.error}');
+      }
       if (mounted) setState(() => _series = steps);
     } catch (error) {
       if (mounted) {
@@ -479,7 +479,10 @@ class _StepPanelState extends ConsumerState<_StepPanel> {
       }
     }
     try {
-      final heart = await api.deviceHeartRate(widget.provider, widget.range, userId: widget.userId);
+      final heart = await api.deviceHeartRateAll(widget.range, userId: widget.userId);
+      for (final issue in heart.issues) {
+        debugPrint('[heart-rate:${issue.provider}] ${issue.error}');
+      }
       if (mounted) setState(() => _heart = heart);
     } catch (_) {
       if (mounted) setState(() => _heart = null);

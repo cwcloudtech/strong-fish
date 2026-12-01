@@ -253,18 +253,16 @@ func New(h Handlers, users *store.UserStore, clubs *store.ClubStore, o Options) 
 					r.Get("/export.pdf", h.Device.Export)
 					r.Get("/nutrition-targets", h.Device.NutritionTargets)
 					// The merged activity: the day's highest steps / heart rate
-					// across every connected tracker. The per-provider routes stay.
+					// across every connected tracker. The merge is the API's, so
+					// every client reads the one series - there is no per-provider
+					// read.
 					r.Get("/steps", h.Device.StepsAll)
 					r.Get("/heart-rate", h.Device.HeartRateAll)
-					r.Get("/{provider}/steps", h.Device.Steps)
-					r.Get("/{provider}/heart-rate", h.Device.HeartRate)
 					r.Get("/{provider}/body-composition", h.Device.BodyComposition)
 					// The week of sleep, from the best connected tracker (Google
 					// Health/Fitbit, then Withings, then Garmin), falling through
-					// on a source that errors or has nothing. The per-provider
-					// route stays for reading one tracker on its own.
+					// on a source that errors or has nothing.
 					r.Get("/sleep", h.Device.SleepAll)
-					r.Get("/{provider}/sleep", h.Device.Sleep)
 					r.Get("/{provider}/nutrition", h.Device.Nutrition)
 					r.Get("/{provider}/feedback", h.Device.HealthFeedback)
 				})
@@ -300,18 +298,17 @@ func New(h Handlers, users *store.UserStore, clubs *store.ClubStore, o Options) 
 					r.Get("/{provider}/authorize", h.Device.Authorize)
 					r.Delete("/{provider}", h.Device.Disconnect)
 					// The merged activity: the day's highest steps / heart rate
-					// across every connected tracker. The per-provider routes stay.
+					// across every connected tracker. The merge is the API's, so
+					// every client reads the one series - there is no per-provider
+					// read.
 					r.Get("/steps", h.Device.StepsAll)
 					r.Get("/heart-rate", h.Device.HeartRateAll)
-					r.Get("/{provider}/steps", h.Device.Steps)
-					r.Get("/{provider}/heart-rate", h.Device.HeartRate)
 					r.Get("/{provider}/body-composition", h.Device.BodyComposition)
 					// The week of sleep, from the best connected tracker (Google
 					// Health/Fitbit, then Withings, then Garmin), falling through
 					// on a source that errors or has nothing - the good/fair/poor
-					// read and the chart. The per-provider route reads one tracker.
+					// read and the chart.
 					r.Get("/sleep", h.Device.SleepAll)
-					r.Get("/{provider}/sleep", h.Device.Sleep)
 					// Logged energy and protein from a food diary (Yazio,
 					// MyFitnessPal), with the member's daily targets.
 					r.Get("/{provider}/nutrition", h.Device.Nutrition)
