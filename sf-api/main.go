@@ -26,6 +26,7 @@ import (
 	"strong-fish-api/internal/middleware"
 	"strong-fish-api/internal/models"
 	"strong-fish-api/internal/myfitnesspal"
+	"strong-fish-api/internal/netdial"
 	"strong-fish-api/internal/notify"
 	"strong-fish-api/internal/oidc"
 	"strong-fish-api/internal/router"
@@ -56,6 +57,8 @@ func shutdown(fn func(context.Context) error, what string) {
 const mfaIssuer = "strong-fish"
 
 func main() {
+	netdial.Install() // outgoing calls fall back to IPv4
+
 	cfg := config.Load()
 	runtime.GOMAXPROCS(cfg.MaxWorkers)
 
