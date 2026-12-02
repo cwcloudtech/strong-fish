@@ -247,7 +247,13 @@ export default function DeviceLinks({ userId, canGenerate = true }) {
       {/* The activity chart once, merged across every connected tracker - the
           day's highest steps and heart rate - rather than one panel per device. */}
       {activitySource ? (
-        <DataPanel range={range} onRange={setRange} userId={member} />
+        <DataPanel
+          range={range}
+          onRange={setRange}
+          userId={member}
+          onReconnect={readOnly ? null : connect}
+          busy={busy}
+        />
       ) : null}
 
       {connections.map((connection) => {
@@ -269,7 +275,9 @@ export default function DeviceLinks({ userId, canGenerate = true }) {
           bar speed: the good/fair/poor read, from the best connected tracker the
           server could read (it falls through the priority order itself). Shown
           whenever any sleep-capable tracker is connected. */}
-      {sleepSource ? <SleepPanel userId={member} /> : null}
+      {sleepSource ? (
+        <SleepPanel userId={member} onReconnect={readOnly ? null : connect} busy={busy} />
+      ) : null}
 
       {/* Bar speed, once and consolidated. Self only: it reads the viewer's own
           last sets, and there is no per-member bar-speed read - the athlete's
@@ -499,7 +507,55 @@ function HealthFeedbackPanel({ provider, userId, canGenerate = true }) {
  * offered, so there is nothing to be gained by asking for more than what is
  * being looked at.
  */
-function DataPanel({ range, onRange, userId }) {
+// reconnectProviders is the distinct list of providers an aggregated read
+// flagged as needing a reconnect (a stale grant, or a scope the member linked
+// before the app asked for it), gathered across however many issue lists the
+// panel has - steps and heart rate share a panel, so both are passed in.
+function reconnectProviders(...issueLists) {
+  const seen = new Set();
+  const out = [];
+  for (const list of issueLists) {
+    for (const issue of list || []) {
+      if (issue?.reconnect && !seen.has(issue.provider)) {
+        seen.add(issue.provider);
+        out.push(issue.provider);
+      }
+    }
+  }
+  return out;
+}
+
+// A connected provider whose grant went stale (a permission added after it was
+// linked - sleep on a watch connected before sleep existed is the usual case)
+// fails its read with a reconnect flag. Rather than only logging it, offer the
+// member the one action that fixes it. Null onReconnect (viewing another
+// member's data, where the viewer cannot reconnect their account) hides it.
+function ReconnectNotice({ providers, onReconnect, busy }) {
+  const { t } = useI18n();
+  if (!onReconnect || !providers.length) return null;
+  return (
+    <div className="sf-notice sf-notice-warning" style={{ marginTop: "0.7rem" }}>
+      {providers.map((provider) => (
+        <div
+          key={provider}
+          className="sf-row"
+          style={{ justifyContent: "space-between", alignItems: "center", gap: "0.6rem", flexWrap: "wrap" }}
+        >
+          <span>{t("devices.reconnectHint", { provider: t(`devices.provider.${provider}`) })}</span>
+          <button
+            className="sf-button sf-button-sm"
+            onClick={() => onReconnect(provider)}
+            disabled={busy === provider}
+          >
+            <FiLink /> {t("devices.reconnect")}
+          </button>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function DataPanel({ range, onRange, userId, onReconnect, busy }) {
   const { t } = useI18n();
   const [series, setSeries] = useState(null);
   const [heart, setHeart] = useState(null);
@@ -551,6 +607,10 @@ function DataPanel({ range, onRange, userId }) {
   // "today", because today's reading only exists once it has been synced.
   const latest = [...(heart?.days || [])].reverse().find((day) => day.known) || null;
 
+  // Providers connected but out of date for activity - the merge left them out,
+  // and reconnecting is the fix. Steps and heart rate both feed this panel.
+  const reconnects = reconnectProviders(series?.issues, heart?.issues);
+
   return (
     <div style={{ marginTop: "0.8rem" }}>
       <div className="sf-row" style={{ gap: "0.3rem", flexWrap: "wrap" }}>
@@ -575,6 +635,8 @@ function DataPanel({ range, onRange, userId }) {
       </div>
 
       <ErrorMessage error={error} />
+
+      <ReconnectNotice providers={reconnects} onReconnect={onReconnect} busy={busy} />
 
       {loading && !series ? <Spinner /> : null}
 
@@ -846,7 +908,7 @@ const SLEEP_STATUS_RANK = { good: 3, fair: 2, poor: 1 };
  * had nothing (a tracker that needs reconnecting, say) does not blank the panel:
  * it is logged in the troubleshoot console, and the next source is shown.
  */
-function SleepPanel({ userId }) {
+function SleepPanel({ userId, onReconnect, busy }) {
   const { t } = useI18n();
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
@@ -879,6 +941,10 @@ function SleepPanel({ userId }) {
 
   const days = (data && data.days) || [];
   const recorded = days.some((day) => day.asleepMin > 0);
+  // Sleep sources connected but out of date - the one the member actually asked
+  // about (Fitbit, via Google Health) often lives here while Garmin carries the
+  // chart, so this is where the reconnect prompt earns its place.
+  const reconnects = reconnectProviders(data?.issues);
 
   return (
     <div style={{ marginTop: "1rem" }}>
@@ -897,6 +963,7 @@ function SleepPanel({ userId }) {
       </div>
 
       <ErrorMessage error={error} />
+      <ReconnectNotice providers={reconnects} onReconnect={onReconnect} busy={busy} />
       {loading && !data ? <Spinner /> : null}
       {data && !recorded ? <p className="sf-muted">{t("devices.sleep.empty")}</p> : null}
 

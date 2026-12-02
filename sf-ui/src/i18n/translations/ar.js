@@ -763,6 +763,8 @@ const ar = {
     connectGoogle: "الاتصال عبر Google",
     connectGoogleHint: "أكمِل تسجيل الدخول عبر Google في تطبيق الويب.",
     disconnect: "إلغاء الربط",
+    reconnect: "إعادة الربط",
+    reconnectHint: "{{provider}} مرتبط، لكن صلاحيته لم تعُد محدّثة (إذن أُضيف بعد الربط) — أعِد ربطه لتضمين بياناته.",
     notConnected: "غير مرتبط.",
     unavailable: "غير مفعّل على هذا الخادم.",
     connectedSince: "مرتبط منذ {{date}}.",

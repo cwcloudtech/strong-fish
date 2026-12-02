@@ -675,7 +675,7 @@ func (h *DeviceHandler) dailyStepsAll(r *http.Request, userID string, linked map
 		token, err := h.freshToken(r, activity, link)
 		if err != nil {
 			slog.Warn("daily steps: provider unavailable; graphing what there is", "provider", name, "error", err)
-			issues = append(issues, models.DeviceIssue{Provider: name, Error: providerIssueText(err)})
+			issues = append(issues, models.DeviceIssue{Provider: name, Error: providerIssueText(err), Reconnect: providerNeedsReconnect(err)})
 			continue
 		}
 		providerDays := days
@@ -685,7 +685,7 @@ func (h *DeviceHandler) dailyStepsAll(r *http.Request, userID string, linked map
 		counts, err := activity.DailySteps(r.Context(), token, end.AddDate(0, 0, -(providerDays-1)), end)
 		if err != nil {
 			slog.Warn("daily steps: provider unavailable; graphing what there is", "provider", name, "error", err)
-			issues = append(issues, models.DeviceIssue{Provider: name, Error: providerIssueText(err)})
+			issues = append(issues, models.DeviceIssue{Provider: name, Error: providerIssueText(err), Reconnect: providerNeedsReconnect(err)})
 			continue
 		}
 		contributors = append(contributors, name)
@@ -742,7 +742,7 @@ func (h *DeviceHandler) dailyHeartAll(r *http.Request, userID string, linked map
 		token, err := h.freshToken(r, activity, link)
 		if err != nil {
 			slog.Warn("daily heart: provider unavailable; graphing what there is", "provider", name, "error", err)
-			issues = append(issues, models.DeviceIssue{Provider: name, Error: providerIssueText(err)})
+			issues = append(issues, models.DeviceIssue{Provider: name, Error: providerIssueText(err), Reconnect: providerNeedsReconnect(err)})
 			continue
 		}
 		providerDays := days
@@ -752,7 +752,7 @@ func (h *DeviceHandler) dailyHeartAll(r *http.Request, userID string, linked map
 		counts, err := activity.DailyHeartRate(r.Context(), token, end.AddDate(0, 0, -(providerDays-1)), end)
 		if err != nil {
 			slog.Warn("daily heart: provider unavailable; graphing what there is", "provider", name, "error", err)
-			issues = append(issues, models.DeviceIssue{Provider: name, Error: providerIssueText(err)})
+			issues = append(issues, models.DeviceIssue{Provider: name, Error: providerIssueText(err), Reconnect: providerNeedsReconnect(err)})
 			continue
 		}
 		contributors = append(contributors, name)
@@ -1028,13 +1028,13 @@ func (h *DeviceHandler) bestSleepWeek(r *http.Request, userID string) *models.Sl
 		}
 		accessToken, err := h.freshToken(r, found, link)
 		if err != nil {
-			issues = append(issues, models.SleepIssue{Provider: name, Error: providerIssueText(err)})
+			issues = append(issues, models.SleepIssue{Provider: name, Error: providerIssueText(err), Reconnect: providerNeedsReconnect(err)})
 			continue
 		}
 		days, err := reader.SleepDays(r.Context(), accessToken, start, end)
 		if err != nil {
 			slog.Warn("sleep source partial/unavailable; graphing what there is", "provider", name, "error", err)
-			issues = append(issues, models.SleepIssue{Provider: name, Error: providerIssueText(err)})
+			issues = append(issues, models.SleepIssue{Provider: name, Error: providerIssueText(err), Reconnect: providerNeedsReconnect(err)})
 		}
 		if len(days) > 0 {
 			contributors = append(contributors, name)
@@ -1071,6 +1071,15 @@ func providerIssueText(err error) string {
 	default:
 		return err.Error()
 	}
+}
+
+// providerNeedsReconnect reports whether a read failed because the stored grant
+// has to be renewed - rather than a transient outage. These are the two the
+// client can act on: show a reconnect prompt. A grant missing a scope the member
+// linked before the app asked for it (a watch connected before sleep was added)
+// surfaces as ErrReauthorize, so it is covered here.
+func providerNeedsReconnect(err error) bool {
+	return errors.Is(err, devicelink.ErrReauthorize) || errors.Is(err, devicelink.ErrNotLinked)
 }
 
 // exportSleep is the week of sleep for an export or an AI reading, from the same

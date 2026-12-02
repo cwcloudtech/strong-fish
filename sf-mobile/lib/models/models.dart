@@ -389,11 +389,17 @@ class SleepDay {
 class SleepIssue {
   final String provider;
   final String error;
-  const SleepIssue({this.provider = '', this.error = ''});
+
+  /// Set when the cause is a grant that needs renewing (a scope the member
+  /// linked before the app asked for it is the common one), so the sleep panel
+  /// can offer a reconnect rather than only logging it.
+  final bool reconnect;
+  const SleepIssue({this.provider = '', this.error = '', this.reconnect = false});
 
   factory SleepIssue.fromJson(Map<String, dynamic> json) => SleepIssue(
         provider: _toString(json['provider']),
         error: _toString(json['error']),
+        reconnect: json['reconnect'] == true,
       );
 }
 
@@ -525,11 +531,17 @@ class BodyMeasure {
 class DeviceIssue {
   final String provider;
   final String error;
-  const DeviceIssue({this.provider = '', this.error = ''});
+
+  /// Set when the cause is a grant that needs renewing (expired, revoked, or a
+  /// scope the member linked before the app asked for it), so the panel can
+  /// offer a reconnect rather than only logging it.
+  final bool reconnect;
+  const DeviceIssue({this.provider = '', this.error = '', this.reconnect = false});
 
   factory DeviceIssue.fromJson(Map<String, dynamic> json) => DeviceIssue(
         provider: _toString(json['provider']),
         error: _toString(json['error']),
+        reconnect: json['reconnect'] == true,
       );
 }
 

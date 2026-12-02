@@ -766,6 +766,8 @@ const fr = {
     connectGoogle: "Se connecter avec Google",
     connectGoogleHint: "Terminez la connexion avec Google dans l'app web.",
     disconnect: "Déconnecter",
+    reconnect: "Reconnecter",
+    reconnectHint: "{{provider}} est connecté, mais son accès n'est plus à jour (une permission ajoutée après la connexion) — reconnecte-le pour inclure ses données.",
     notConnected: "Non connecté.",
     unavailable: "Non activé sur ce serveur.",
     connectedSince: "Connecté depuis le {{date}}.",

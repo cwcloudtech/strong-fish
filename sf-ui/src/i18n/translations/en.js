@@ -755,6 +755,8 @@ const en = {
     connectGoogle: "Connect with Google",
     connectGoogleHint: "Finish signing in with Google in the web app.",
     disconnect: "Disconnect",
+    reconnect: "Reconnect",
+    reconnectHint: "{{provider}} is connected, but its access is out of date (a permission added after you linked it) — reconnect it to include its data.",
     notConnected: "Not connected.",
     unavailable: "Not enabled on this server.",
     connectedSince: "Connected since {{date}}.",

@@ -295,6 +295,8 @@ class _DeviceLinksSectionState extends ConsumerState<DeviceLinksSection> with Wi
               range: _range,
               onRange: (value) => setState(() => _range = value),
               userId: _member,
+              onReconnect: _readOnly ? null : _connect,
+              busy: _busy,
             ),
           ],
           // Body composition stays per scale: it is the latest reading of one
@@ -318,7 +320,12 @@ class _DeviceLinksSectionState extends ConsumerState<DeviceLinksSection> with Wi
           // bar speed: the good/fair/poor read, from the best connected tracker
           // the server could read (it falls through the priority order itself).
           // Shown whenever any sleep-capable tracker is connected.
-          if (sleepSource != null) _SleepPanel(userId: _member),
+          if (sleepSource != null)
+            _SleepPanel(
+              userId: _member,
+              onReconnect: _readOnly ? null : _connect,
+              busy: _busy,
+            ),
           // Bar speed, once and consolidated. Self only: it reads the viewer's
           // own last sets, and there is no per-member bar-speed read - the
           // athlete's bar speed still rides along in the export and AI reading.
@@ -416,6 +423,74 @@ class _DeviceLinksSectionState extends ConsumerState<DeviceLinksSection> with Wi
   }
 }
 
+/// The distinct providers an aggregated read flagged as needing a reconnect (a
+/// stale grant, or a scope the member linked before the app asked for it), from
+/// (provider, reconnect) pairs - steps and heart rate share a panel, so both
+/// lists are passed in together.
+List<String> _reconnectProviders(Iterable<(String, bool)> issues) {
+  final seen = <String>{};
+  final out = <String>[];
+  for (final (provider, reconnect) in issues) {
+    if (reconnect && provider.isNotEmpty && seen.add(provider)) out.add(provider);
+  }
+  return out;
+}
+
+/// A connected tracker whose grant went stale (a permission added after it was
+/// linked - sleep on a watch connected before sleep existed is the usual case)
+/// is left out of the merge. Rather than only logging it, offer the member the
+/// one action that fixes it. Hidden when onReconnect is null (another member's
+/// data, where the viewer cannot reconnect their account).
+class _ReconnectNotice extends ConsumerWidget {
+  final List<String> providers;
+  final void Function(String provider)? onReconnect;
+  final String busy;
+  const _ReconnectNotice({required this.providers, this.onReconnect, this.busy = ''});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    if (onReconnect == null || providers.isEmpty) return const SizedBox.shrink();
+    final t = ref.watch(tProvider);
+    final colors = AppColors.of(context);
+    return Container(
+      margin: const EdgeInsets.only(top: 10),
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: colors.warning.withValues(alpha: 0.12),
+        border: Border.all(color: colors.warning),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (final provider in providers)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 2),
+              child: Row(children: [
+                Expanded(
+                  child: Text(
+                    t('devices.reconnectHint', {'provider': t('devices.provider.$provider')}),
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                busy == provider
+                    ? const SizedBox(
+                        width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                    : TextButton.icon(
+                        onPressed: () => onReconnect!(provider),
+                        style: _compactButton,
+                        icon: const Icon(Icons.link, size: 18),
+                        label: Text(t('devices.reconnect')),
+                      ),
+              ]),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
 /// Steps and heart rate, merged across every connected tracker, in whichever
 /// window the member picks. The window is owned by the parent card, so the one
 /// export button there sends the same range this chart shows.
@@ -426,7 +501,18 @@ class _StepPanel extends ConsumerStatefulWidget {
   final String range;
   final ValueChanged<String> onRange;
   final String userId;
-  const _StepPanel({required this.range, required this.onRange, this.userId = ''});
+
+  /// Called to reconnect a tracker whose grant went stale. Null when viewing
+  /// another member's data, where the viewer cannot reconnect their account.
+  final void Function(String provider)? onReconnect;
+  final String busy;
+  const _StepPanel({
+    required this.range,
+    required this.onRange,
+    this.userId = '',
+    this.onReconnect,
+    this.busy = '',
+  });
 
   @override
   ConsumerState<_StepPanel> createState() => _StepPanelState();
@@ -504,6 +590,13 @@ class _StepPanelState extends ConsumerState<_StepPanel> {
       if (day.known) latest = day;
     }
 
+    // Trackers connected but left out of the merge because their grant is stale.
+    // Steps and heart rate both feed this panel.
+    final reconnects = _reconnectProviders([
+      ...?_series?.issues.map((i) => (i.provider, i.reconnect)),
+      ...?_heart?.issues.map((i) => (i.provider, i.reconnect)),
+    ]);
+
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       const SizedBox(height: 10),
       SingleChildScrollView(
@@ -519,6 +612,11 @@ class _StepPanelState extends ConsumerState<_StepPanel> {
               ),
             ),
         ]),
+      ),
+      _ReconnectNotice(
+        providers: reconnects,
+        onReconnect: widget.onReconnect,
+        busy: widget.busy,
       ),
       if (_loading && series == null)
         const Padding(
@@ -1137,7 +1235,12 @@ String _sleepWeekday(String date, String locale) {
 /// an empty slot, so the week always shows seven days.
 class _SleepPanel extends ConsumerStatefulWidget {
   final String userId;
-  const _SleepPanel({this.userId = ''});
+
+  /// Called to reconnect a sleep source whose grant went stale. Null when
+  /// viewing another member's data.
+  final void Function(String provider)? onReconnect;
+  final String busy;
+  const _SleepPanel({this.userId = '', this.onReconnect, this.busy = ''});
 
   @override
   ConsumerState<_SleepPanel> createState() => _SleepPanelState();
@@ -1199,6 +1302,12 @@ class _SleepPanelState extends ConsumerState<_SleepPanel> {
     final week = _week;
     final small = Theme.of(context).textTheme.bodySmall;
     final recorded = week != null && week.recorded;
+    // The source the member asked about (Fitbit, via Google Health) often needs
+    // reconnecting while Garmin carries the chart, so this is where the prompt
+    // earns its place.
+    final reconnects = _reconnectProviders(
+      (week?.issues ?? const <SleepIssue>[]).map((i) => (i.provider, i.reconnect)),
+    );
 
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       const SizedBox(height: 14),
@@ -1217,6 +1326,11 @@ class _SleepPanelState extends ConsumerState<_SleepPanel> {
           visualDensity: VisualDensity.compact,
         ),
       ]),
+      _ReconnectNotice(
+        providers: reconnects,
+        onReconnect: widget.onReconnect,
+        busy: widget.busy,
+      ),
       if (_loading && week == null)
         const Padding(
           padding: EdgeInsets.all(16),

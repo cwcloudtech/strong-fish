@@ -186,9 +186,16 @@ type StepSeries struct {
 
 // DeviceIssue is one connected provider that could not be read while an
 // aggregated series was built, named for the client's troubleshoot console.
+//
+// Reconnect is set when the read failed because the stored grant needs renewing
+// - expired, revoked, or missing a scope the member linked before the app asked
+// for it (a watch connected before sleep was added is the common one). It is the
+// difference between a hint the client can act on - "reconnect Google Health to
+// include its sleep" - and a transient outage it should only log.
 type DeviceIssue struct {
-	Provider string `json:"provider"`
-	Error    string `json:"error"`
+	Provider  string `json:"provider"`
+	Error     string `json:"error"`
+	Reconnect bool   `json:"reconnect,omitempty"`
 }
 
 // HeartDay is one day's heart rate, and the hardest zone reached that day.
@@ -302,9 +309,15 @@ type SleepWeek struct {
 // SleepIssue is one sleep source that could not be read: the provider and a
 // short reason, logged in the client console so a missing week can be told from
 // a provider that needs reconnecting.
+//
+// Reconnect is set when the cause is a grant that needs renewing (expired,
+// revoked, or a scope the member linked before the app asked for it - a tracker
+// connected before sleep was added is the common one), so the client can show a
+// "reconnect it to include its sleep" prompt rather than only logging it.
 type SleepIssue struct {
-	Provider string `json:"provider"`
-	Error    string `json:"error"`
+	Provider  string `json:"provider"`
+	Error     string `json:"error"`
+	Reconnect bool   `json:"reconnect,omitempty"`
 }
 
 // SleepStatusFor is the good/fair/poor read of one night, from how long was
