@@ -166,6 +166,20 @@ func New(h Handlers, users *store.UserStore, clubs *store.ClubStore, o Options) 
 			r.Get("/ai-downloads/{id}", h.AIDownload.Download)
 		}
 
+		// Built-in MCP server: exposes the coaching assistant's tool + skills to an
+		// external LLM (JSON-RPC over POST), authenticated by a strong-fish API key.
+		// Registered here, outside the authenticated group, so the MCPBearerKey shim
+		// can move an Authorization: Bearer key onto X-Api-Key before Auth validates
+		// it; the chain is otherwise the same as the authenticated group's (Auth then
+		// RequireActiveUser), so the LLM acts as exactly its member. GET/DELETE just
+		// say "POST only".
+		r.With(handlers.MCPBearerKey,
+			middleware.Auth(o.JWTSecret, o.ApiKeys),
+			middleware.RequireActiveUser(users, o.ActivationMode, o.BanAlerter)).
+			Post("/ai/mcp", h.AI.MCP)
+		r.Get("/ai/mcp", h.AI.MCPNoStream)
+		r.Delete("/ai/mcp", h.AI.MCPNoStream)
+
 		r.Get("/public/programs/{programId}", h.Program.GetPublic)
 		// The same sheet the member's own export produces, without the weights:
 		// a reader outside the club has no maxes to resolve them against.

@@ -66,6 +66,9 @@ type AIHandler struct {
 	// toolKeyTTL is how long one lives if its post-answer delete fails.
 	toolKeys   toolKeyStore
 	toolKeyTTL time.Duration
+	// version is the running build, reported as the MCP server's serverInfo
+	// version (see mcp_handler.go). Blank until WithVersion is called.
+	version string
 }
 
 func NewAIHandler(connections *store.AIStore, users *store.UserStore, audit *store.AuditStore, uiBaseURL string) *AIHandler {
@@ -73,6 +76,14 @@ func NewAIHandler(connections *store.AIStore, users *store.UserStore, audit *sto
 		connections: connections, users: users, audit: audit, client: ai.New(),
 		uiBaseURL: uiBaseURL, confirms: newConfirmStore(),
 	}
+}
+
+// WithVersion labels the built-in MCP server's serverInfo with the running
+// build (POST /v1/ai/mcp). Left unset the MCP server still answers, with a
+// blank version.
+func (h *AIHandler) WithVersion(version string) *AIHandler {
+	h.version = strings.TrimSpace(version)
+	return h
 }
 
 // WithLoopback wires the base the assistant's strong_fish_api tool calls this
