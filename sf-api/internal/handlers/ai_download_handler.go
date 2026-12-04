@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -37,7 +38,7 @@ func (h *AIDownloadHandler) Download(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	path, filename, contentType, err := h.store.Open(chi.URLParam(r, "id"))
+	f, err := h.store.Open(r.Context(), chi.URLParam(r, "id"))
 	if err != nil {
 		if errors.Is(err, aidownload.ErrExpired) {
 			writeError(w, http.StatusGone, "This download link has expired", CodeNotFound)
@@ -47,18 +48,25 @@ func (h *AIDownloadHandler) Download(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	file, err := os.Open(path)
+	filename := f.Name
+	w.Header().Set("Content-Type", f.ContentType)
+	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename=%q`, filename))
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	// Private and uncacheable: the link is a capability, not a public asset.
+	w.Header().Set("Cache-Control", "private, no-store")
+
+	// Read from the S3 bucket (SF_AI_DOWNLOAD_STORAGE=s3): the bytes are in hand.
+	if f.Path == "" {
+		http.ServeContent(w, r, filename, f.Modified, bytes.NewReader(f.Data))
+		return
+	}
+
+	file, err := os.Open(f.Path)
 	if err != nil {
 		http.NotFound(w, r)
 		return
 	}
 	defer file.Close()
-
-	w.Header().Set("Content-Type", contentType)
-	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename=%q`, filename))
-	w.Header().Set("X-Content-Type-Options", "nosniff")
-	// Private and uncacheable: the link is a capability, not a public asset.
-	w.Header().Set("Cache-Control", "private, no-store")
 	if info, statErr := file.Stat(); statErr == nil {
 		http.ServeContent(w, r, filename, info.ModTime(), file)
 		return

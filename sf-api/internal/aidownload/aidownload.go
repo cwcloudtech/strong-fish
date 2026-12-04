@@ -10,6 +10,11 @@
 // component is the capability that stands in for a token, so the link works when
 // clicked straight from the chat in any browser. Everything is swept on a TTL,
 // so nothing lingers.
+//
+// With SF_AI_DOWNLOAD_STORAGE=s3 the files go to an S3-compatible bucket
+// instead of the local disk (see S3 and WithRemote), so that several API
+// replicas can serve a link another one created. The disk stays the fallback
+// for reads (a file written before the switch) and keeps being swept.
 package aidownload
 
 import (
@@ -46,9 +51,38 @@ var (
 // path traversal — an id can carry neither '/' nor '.'.
 var idPattern = regexp.MustCompile(`^[A-Za-z0-9-]+` + regexp.QuoteMeta(idSeparator) + `[A-Za-z0-9]+$`)
 
-// Store writes generated files under baseDir, one random folder per file, and
-// resolves/sweeps them. Safe for concurrent use (the filesystem is the state).
+// Remote is an object store (an S3 bucket) the files go to instead of
+// baseDir, so that any instance of the API serves a link another one made.
+// Keys are relative to the store's own prefix: `{id}/{filename}`.
+type Remote interface {
+	Put(ctx context.Context, key, contentType string, data []byte) error
+	Get(ctx context.Context, key string) ([]byte, error)
+	Delete(ctx context.Context, key string) error
+	List(ctx context.Context, prefix string) ([]RemoteObject, error)
+}
+
+// RemoteObject is a listed remote file: its key (relative to the prefix) and
+// when it was written (S3's LastModified, which stands in for the folder's
+// creation time).
+type RemoteObject struct {
+	Key      string
+	Modified time.Time
+}
+
+// File is an opened download: on disk (Path) or read from the remote (Data).
+type File struct {
+	Path        string
+	Data        []byte
+	Name        string
+	ContentType string
+	Modified    time.Time
+}
+
+// Store writes generated files under baseDir (or to a Remote), one random
+// folder per file, and resolves/sweeps them. Safe for concurrent use (the
+// filesystem, or the bucket, is the state).
 type Store struct {
+	remote     Remote // nil: disk only
 	baseDir    string
 	ttl        time.Duration
 	sweep      time.Duration
@@ -75,6 +109,13 @@ func New(baseDir string, ttl, sweep time.Duration, maxBytes int64, publicBase st
 	}
 }
 
+// WithRemote makes r (an S3 bucket) the place new files go and the first place
+// a download is looked up. nil keeps the disk.
+func (s *Store) WithRemote(r Remote) *Store {
+	s.remote = r
+	return s
+}
+
 // MaxBytes is the per-file cap (so the caller can bound how much it reads before
 // handing the bytes over). Zero/negative means "no explicit cap".
 func (s *Store) MaxBytes() int64 { return s.maxBytes }
@@ -96,7 +137,7 @@ func (s *Store) SweepInterval() time.Duration {
 // Save writes data to `{baseDir}/{userID}-ttl-{random}/{filename}` and returns
 // the public download URL plus the folder id. filename is reduced to a safe base
 // name; userID must be a plain id (a UUID), never a path.
-func (s *Store) Save(userID, filename string, data []byte) (url, id string, err error) {
+func (s *Store) Save(ctx context.Context, userID, filename string, data []byte) (url, id string, err error) {
 	userID = strings.TrimSpace(userID)
 	if userID == "" || strings.ContainsAny(userID, `/\`) || strings.Contains(userID, "..") {
 		return "", "", fmt.Errorf("aidownload: bad user id")
@@ -109,6 +150,13 @@ func (s *Store) Save(userID, filename string, data []byte) (url, id string, err 
 		return "", "", err
 	}
 	id = userID + idSeparator + random
+
+	if s.remote != nil {
+		if err := s.remote.Put(ctx, id+"/"+name, contentTypeFor(name), data); err != nil {
+			return "", "", fmt.Errorf("aidownload: writing file: %w", err)
+		}
+		return s.publicBase + "/v1/ai-downloads/" + id, id, nil
+	}
 
 	dir := filepath.Join(s.baseDir, id)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -123,16 +171,57 @@ func (s *Store) Save(userID, filename string, data []byte) (url, id string, err 
 	return s.publicBase + "/v1/ai-downloads/" + id, id, nil
 }
 
-// Open resolves an id to the one file inside its folder, for serving. It returns
-// the absolute path, the stored filename and its content type. A folder older
-// than the TTL is treated as expired (and removed), so a stale link never serves
-// even if the sweeper hasn't run yet.
-func (s *Store) Open(id string) (path, filename, contentType string, err error) {
+// Open resolves an id to its file, for serving: from the remote when one is
+// set (then from the disk, for a file written before the switch). A file older
+// than the TTL is treated as expired (and removed), so a stale link never
+// serves even if the sweeper hasn't run yet.
+func (s *Store) Open(ctx context.Context, id string) (File, error) {
 	id = strings.TrimSpace(id)
 	if !idPattern.MatchString(id) {
-		return "", "", "", ErrInvalidID
+		return File{}, ErrInvalidID
 	}
+	if s.remote != nil {
+		f, err := s.openRemote(ctx, id)
+		if !errors.Is(err, ErrNotFound) {
+			return f, err
+		}
+	}
+	path, name, ct, err := s.openDisk(id)
+	if err != nil {
+		return File{}, err
+	}
+	f := File{Path: path, Name: name, ContentType: ct}
+	if info, err := os.Stat(path); err == nil {
+		f.Modified = info.ModTime()
+	}
+	return f, nil
+}
 
+func (s *Store) openRemote(ctx context.Context, id string) (File, error) {
+	objects, err := s.remote.List(ctx, id+"/")
+	if err != nil {
+		return File{}, fmt.Errorf("aidownload: listing: %w", err)
+	}
+	for _, o := range objects {
+		name := strings.TrimPrefix(o.Key, id+"/")
+		if name == o.Key || name == "" || strings.Contains(name, "/") {
+			continue
+		}
+		if s.ttl > 0 && time.Since(o.Modified) > s.ttl {
+			_ = s.remote.Delete(ctx, o.Key)
+			return File{}, ErrExpired
+		}
+		data, err := s.remote.Get(ctx, o.Key)
+		if err != nil {
+			return File{}, fmt.Errorf("aidownload: reading: %w", err)
+		}
+		return File{Data: data, Name: name, ContentType: contentTypeFor(name), Modified: o.Modified}, nil
+	}
+	return File{}, ErrNotFound
+}
+
+// openDisk resolves an id to the one file inside its folder on disk.
+func (s *Store) openDisk(id string) (path, filename, contentType string, err error) {
 	dir := filepath.Join(s.baseDir, id)
 	// Defence in depth: the resolved path must still sit directly under baseDir.
 	if filepath.Dir(dir) != filepath.Clean(s.baseDir) {
@@ -162,12 +251,38 @@ func (s *Store) Open(id string) (path, filename, contentType string, err error) 
 	return "", "", "", ErrNotFound
 }
 
-// Sweep removes every download folder older than the TTL. Returns how many it
-// removed. A TTL of zero disables sweeping (nothing is ever old enough).
-func (s *Store) Sweep() (int, error) {
+// Sweep removes every download older than the TTL, on the remote and on the
+// disk. Returns how many it removed. A TTL of zero disables sweeping (nothing
+// is ever old enough).
+func (s *Store) Sweep(ctx context.Context) (int, error) {
 	if s.ttl <= 0 {
 		return 0, nil
 	}
+	removed := 0
+	var remoteErr error
+	if s.remote != nil {
+		objects, err := s.remote.List(ctx, "")
+		if err != nil {
+			remoteErr = err
+		} else {
+			cutoff := time.Now().Add(-s.ttl)
+			for _, o := range objects {
+				if strings.Contains(o.Key, idSeparator) && o.Modified.Before(cutoff) {
+					if err := s.remote.Delete(ctx, o.Key); err == nil {
+						removed++
+					}
+				}
+			}
+		}
+	}
+	n, err := s.sweepDisk()
+	if err == nil {
+		err = remoteErr
+	}
+	return removed + n, err
+}
+
+func (s *Store) sweepDisk() (int, error) {
 	entries, err := os.ReadDir(s.baseDir)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -199,7 +314,7 @@ func (s *Store) Sweep() (int, error) {
 // to run in its own goroutine for the life of the process.
 func (s *Store) StartSweeper(ctx context.Context) {
 	sweep := func() {
-		if n, err := s.Sweep(); err != nil {
+		if n, err := s.Sweep(ctx); err != nil {
 			s.log.Warn("ai download sweep failed", "error", err)
 		} else if n > 0 {
 			s.log.Info("ai download sweep removed expired files", "count", n)

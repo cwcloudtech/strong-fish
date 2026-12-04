@@ -92,6 +92,12 @@ type Config struct {
 	AIDownloadTTL      time.Duration
 	AIDownloadMaxBytes int64
 	AIDownloadSweep    time.Duration
+	// AIDownloadStorage is where those files go: "disk" (the default,
+	// AIDownloadDir) or "s3" - an S3-compatible bucket, so several API replicas
+	// serve a link another one created. s3 needs AIDownloadS3.Bucket and the
+	// keys; without them the API warns and stays on disk.
+	AIDownloadStorage string
+	AIDownloadS3      AIDownloadS3Config
 	// AIToolKeyTTL is how long the assistant's per-prompt ai-agent-* API key
 	// lives if it is not deleted when the answer is done
 	// (SF_AI_TOOL_KEY_TTL_HOURS, default 2).
@@ -154,6 +160,19 @@ const (
 	// for the "on the bar" column: 2.5kg is one small plate per side.
 	defaultPlateIncrement = 2.5
 )
+
+// AIDownloadS3Config is the bucket the AI downloads go to with
+// SF_AI_DOWNLOAD_STORAGE=s3 (dedicated SF_AI_DOWNLOAD_S3_* variables, not shared
+// with the storage connections). An empty Endpoint means AWS for Region.
+type AIDownloadS3Config struct {
+	Endpoint  string
+	Region    string
+	Bucket    string
+	AccessKey string
+	SecretKey string
+	Prefix    string
+	PathStyle bool
+}
 
 func Load() Config {
 	user := os.Getenv("POSTGRES_USER")
@@ -282,11 +301,21 @@ func Load() Config {
 		AIDownloadTTL:            aiDownloadTTL,
 		AIDownloadMaxBytes:       aiDownloadMaxBytes,
 		AIDownloadSweep:          aiDownloadSweep,
-		AIToolKeyTTL:             aiToolKeyTTL,
-		OTELEndpoint:             os.Getenv("SF_OTEL_ENDPOINT"),
-		OTELProto:                utils.GetEnv("SF_OTEL_PROTO", "otlp/grpc"),
-		AboutURL:                 utils.GetEnv("SF_ABOUT_URL", "https://doc.strong-fish.com/docs/about"),
-		DocURL:                   utils.GetEnv("SF_DOC_URL", "https://doc.strong-fish.com"),
+		AIDownloadStorage:        strings.ToLower(strings.TrimSpace(utils.GetEnv("SF_AI_DOWNLOAD_STORAGE", "disk"))),
+		AIDownloadS3: AIDownloadS3Config{
+			Endpoint:  utils.GetEnv("SF_AI_DOWNLOAD_S3_ENDPOINT", ""),
+			Region:    utils.GetEnv("SF_AI_DOWNLOAD_S3_REGION", "us-east-1"),
+			Bucket:    utils.GetEnv("SF_AI_DOWNLOAD_S3_BUCKET", ""),
+			AccessKey: utils.GetEnv("SF_AI_DOWNLOAD_S3_ACCESS_KEY", ""),
+			SecretKey: utils.GetEnv("SF_AI_DOWNLOAD_S3_SECRET_KEY", ""),
+			Prefix:    utils.GetEnv("SF_AI_DOWNLOAD_S3_PREFIX", "strongfish/ai-downloads/"),
+			PathStyle: utils.IsTrue(utils.GetEnv("SF_AI_DOWNLOAD_S3_PATH_STYLE", "false")),
+		},
+		AIToolKeyTTL: aiToolKeyTTL,
+		OTELEndpoint: os.Getenv("SF_OTEL_ENDPOINT"),
+		OTELProto:    utils.GetEnv("SF_OTEL_PROTO", "otlp/grpc"),
+		AboutURL:     utils.GetEnv("SF_ABOUT_URL", "https://doc.strong-fish.com/docs/about"),
+		DocURL:       utils.GetEnv("SF_DOC_URL", "https://doc.strong-fish.com"),
 		CWCloudConsoleURL: strings.TrimRight(
 			utils.GetEnv("SF_CWCLOUD_CONSOLE_URL", "https://console.cwcloud.tech"), "/"),
 		IpinfoToken:  os.Getenv("SF_IPINFO_TOKEN"),

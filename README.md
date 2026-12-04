@@ -114,6 +114,7 @@ failing a registration. Two more knobs are worth knowing:
 | `SF_OTEL_ENDPOINT` | The collector traces, logs and metrics are pushed to. Blank disables export; logs and `/v1/metrics` are unaffected. |
 | `SF_CWCLOUD_CONSOLE_URL` | The CWCloud console root (default `https://console.cwcloud.tech`); "Create a CWCloud account" links to its `/signup`. |
 | `SF_DOC_URL` / `SF_ABOUT_URL` | The wiki's root, and the About page inside it. Both are linked from the app rather than rendered by it. |
+| `SF_AI_DOWNLOAD_STORAGE` | Where the AI assistant's generated files (temporary `/v1/ai-downloads/{id}` links) are kept: `disk` (default, `SF_AI_DOWNLOAD_DIR`) or `s3`, a bucket set by `SF_AI_DOWNLOAD_S3_ENDPOINT` / `_REGION` / `_BUCKET` / `_ACCESS_KEY` / `_SECRET_KEY` / `_PREFIX` / `_PATH_STYLE`, so several API replicas can serve each other's links. See `.env.example`. |
 
 ### Running the pieces separately
 

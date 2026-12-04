@@ -444,7 +444,7 @@ func (h *AIHandler) toolFileResult(r *http.Request, status int, contentType, dis
 			if name == "" {
 				name = aiFallbackFilename(contentType)
 			}
-			if url, _, err := h.downloads.Save(userID, name, raw); err == nil {
+			if url, _, err := h.downloads.Save(r.Context(), userID, name, raw); err == nil {
 				result["filename"] = name
 				result["downloadUrl"] = url
 				result["note"] = "a file was generated. Give the member this exact downloadUrl as a clickable " +

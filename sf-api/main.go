@@ -236,6 +236,25 @@ func main() {
 	// unguessable capability in the path, so it works clicked straight from the chat.
 	aiDownloadStore := aidownload.New(cfg.AIDownloadDir, cfg.AIDownloadTTL, cfg.AIDownloadSweep,
 		cfg.AIDownloadMaxBytes, cfg.APIBaseURL, tel.Logger)
+	// SF_AI_DOWNLOAD_STORAGE=s3: the files go to a bucket so any replica serves a
+	// link another one created; the disk stays the read fallback and is still swept.
+	if cfg.AIDownloadStorage == "s3" {
+		s3 := &aidownload.S3{
+			Endpoint:  cfg.AIDownloadS3.Endpoint,
+			Region:    cfg.AIDownloadS3.Region,
+			Bucket:    cfg.AIDownloadS3.Bucket,
+			AccessKey: cfg.AIDownloadS3.AccessKey,
+			SecretKey: cfg.AIDownloadS3.SecretKey,
+			Prefix:    cfg.AIDownloadS3.Prefix,
+			PathStyle: cfg.AIDownloadS3.PathStyle,
+		}
+		if s3.Configured() {
+			aiDownloadStore.WithRemote(s3)
+			slog.Info("ai downloads stored in S3", "bucket", s3.Bucket, "prefix", s3.Prefix)
+		} else {
+			slog.Warn("SF_AI_DOWNLOAD_STORAGE=s3 but SF_AI_DOWNLOAD_S3_BUCKET/ACCESS_KEY/SECRET_KEY are not all set; ai downloads stay on disk")
+		}
+	}
 	go aiDownloadStore.StartSweeper(ctx)
 
 	aiHandler := handlers.NewAIHandler(aiStore, userStore, auditStore, cfg.UIBaseURL).
