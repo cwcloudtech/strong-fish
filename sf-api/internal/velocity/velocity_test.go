@@ -122,13 +122,13 @@ func ramp(v []float64, from, to, sec, dt float64) []float64 {
 func TestDetectRepsMergesStickingPoint(t *testing.T) {
 	dt := 0.005
 	var v []float64
-	v = ramp(v, 0, -0.5, 0.25, dt)   // the rep's descent (squat is eccentric-first)
+	v = ramp(v, 0, -0.5, 0.25, dt) // the rep's descent (squat is eccentric-first)
 	v = ramp(v, -0.5, 0, 0.25, dt)
-	v = ramp(v, 0, 0.6, 0.30, dt)    // drive up
-	v = ramp(v, 0.6, 0.02, 0.20, dt) // slow into the sticking point
+	v = ramp(v, 0, 0.6, 0.30, dt)     // drive up
+	v = ramp(v, 0.6, 0.02, 0.20, dt)  // slow into the sticking point
 	v = ramp(v, 0.02, 0.02, 0.25, dt) // stall, still rising (never negative)
-	v = ramp(v, 0.02, 0.5, 0.20, dt) // grind through
-	v = ramp(v, 0.5, 0, 0.30, dt)    // finish
+	v = ramp(v, 0.02, 0.5, 0.20, dt)  // grind through
+	v = ramp(v, 0.5, 0, 0.30, dt)     // finish
 	reps := detectReps(v, v, dt, movementProfile("squat"))
 	if len(reps) != 1 {
 		t.Fatalf("a sticking-point ascent is one rep, got %d", len(reps))
@@ -142,11 +142,11 @@ func TestDetectRepsSeparatesRepsAcrossEccentric(t *testing.T) {
 	var v []float64
 	v = ramp(v, 0, -0.5, 0.25, dt) // rep 1 descent (eccentric-first)
 	v = ramp(v, -0.5, 0, 0.25, dt)
-	v = ramp(v, 0, 0.6, 0.30, dt)  // rep 1 concentric
+	v = ramp(v, 0, 0.6, 0.30, dt) // rep 1 concentric
 	v = ramp(v, 0.6, 0, 0.30, dt)
 	v = ramp(v, 0, -0.5, 0.25, dt) // the bar is lowered: a clear reversal
 	v = ramp(v, -0.5, 0, 0.25, dt)
-	v = ramp(v, 0, 0.6, 0.30, dt)  // rep 2 concentric
+	v = ramp(v, 0, 0.6, 0.30, dt) // rep 2 concentric
 	v = ramp(v, 0.6, 0, 0.30, dt)
 	reps := detectReps(v, v, dt, movementProfile("squat"))
 	if len(reps) != 2 {
@@ -163,11 +163,11 @@ func TestDetectRepsSeparatesRepsAcrossEccentric(t *testing.T) {
 func TestDetectRepsCountsUnrackNoDerack(t *testing.T) {
 	dt := 0.005
 	var v []float64
-	v = ramp(v, 0, 0, 0.30, dt)      // standing under the bar
-	v = ramp(v, 0, 0.6, 0.30, dt)    // un-rack: ascent, no descent before it
+	v = ramp(v, 0, 0, 0.30, dt)   // standing under the bar
+	v = ramp(v, 0, 0.6, 0.30, dt) // un-rack: ascent, no descent before it
 	v = ramp(v, 0.6, 0, 0.30, dt)
-	v = ramp(v, 0, 0, 0.30, dt)      // walk-out
-	for i := 0; i < 2; i++ {         // two real reps: descend then ascend
+	v = ramp(v, 0, 0, 0.30, dt) // walk-out
+	for i := 0; i < 2; i++ {    // two real reps: descend then ascend
 		v = ramp(v, 0, -0.5, 0.25, dt)
 		v = ramp(v, -0.5, 0, 0.25, dt)
 		v = ramp(v, 0, 0.6, 0.30, dt)

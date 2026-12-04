@@ -262,10 +262,10 @@ func BodySection(body models.BodyComposition, locale string) programsheet.Sectio
 // against.
 var (
 	nutShort   = color.RGBA{217, 119, 6, 255}  // amber - under the protein target
-	nutMet     = color.RGBA{22, 163, 74, 255}   // green - protein met, or maintenance
-	nutDeficit = color.RGBA{59, 130, 246, 255}  // blue - an energy deficit
-	nutSurplus = color.RGBA{217, 119, 6, 255}   // amber - an energy surplus
-	nutNeutral = color.RGBA{14, 94, 155, 255}   // navy - no target to judge against
+	nutMet     = color.RGBA{22, 163, 74, 255}  // green - protein met, or maintenance
+	nutDeficit = color.RGBA{59, 130, 246, 255} // blue - an energy deficit
+	nutSurplus = color.RGBA{217, 119, 6, 255}  // amber - an energy surplus
+	nutNeutral = color.RGBA{14, 94, 155, 255}  // navy - no target to judge against
 )
 
 // NutritionSections is the member's logged nutrition and their daily targets:
