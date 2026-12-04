@@ -7,10 +7,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"time"
 
 	"strong-fish-api/internal/utils"
@@ -93,6 +95,24 @@ type Client struct {
 // (CWCLOUD_CONTACT_FORM_ID). formID may be blank - see Configured.
 func New(apiURL, formID string) *Client {
 	return &Client{apiURL: apiURL, formID: formID, client: &http.Client{Timeout: 15 * time.Second}}
+}
+
+// FormID is the CWCloud contact form id submissions go to (CWCloud resolves
+// the real recipient from it).
+func (c *Client) FormID() string { return c.formID }
+
+// Outcome names a Send result for the contact notice: "200" when it went
+// through, CWCloud's status when it refused, "unreachable" otherwise.
+func Outcome(err error) string {
+	var apiErr *APIError
+	switch {
+	case err == nil:
+		return "200"
+	case errors.As(err, &apiErr):
+		return strconv.Itoa(apiErr.StatusCode)
+	default:
+		return "unreachable"
+	}
 }
 
 // Configured reports whether the form can be submitted at all. Callers should

@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 
@@ -25,7 +26,20 @@ var cwcloudContactErrors = map[string]struct {
 }
 
 type ContactHandler struct {
-	contact *contact.Client
+	contact  *contact.Client
+	notifier Notifier
+}
+
+// WithNotifier posts every contact form submission to Discord.
+func (h *ContactHandler) WithNotifier(n Notifier) *ContactHandler {
+	h.notifier = n
+	return h
+}
+
+// notifyContact posts one contact form submission to Discord, whatever its
+// outcome: sender, recipient and the raw message (no mail template).
+func notifyContact(n Notifier, outcome, from, to, message string) {
+	notifyText(n, fmt.Sprintf("[CONTACT %s] :email: from: %s, to: %s, body:\n%s", outcome, from, to, message))
 }
 
 func NewContactHandler(contact *contact.Client) *ContactHandler {
@@ -77,6 +91,7 @@ func (h *ContactHandler) Create(w http.ResponseWriter, r *http.Request) {
 		Name: p.Name, Firstname: p.Firstname,
 		ClientIP: contact.ResolveClientIP(r),
 	})
+	notifyContact(h.notifier, contact.Outcome(err), p.Email, "CWCloud contact form "+h.contact.FormID(), p.Message)
 	if err != nil {
 		var apiErr *contact.APIError
 		if errors.As(err, &apiErr) {

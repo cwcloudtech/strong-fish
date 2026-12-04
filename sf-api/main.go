@@ -305,7 +305,7 @@ func main() {
 			cfg.Version, contactClient.Configured(),
 			cfg.APIBaseURL, cfg.UIBaseURL, cfg.MobileURLPattern, cfg.AboutURL, cfg.DocURL).
 			WithCWCloudConsoleURL(cfg.CWCloudConsoleURL),
-		Contact: handlers.NewContactHandler(contactClient),
+		Contact: handlers.NewContactHandler(contactClient).WithNotifier(notifier),
 		ApiKey:  handlers.NewApiKeyHandler(apiKeyStore),
 		// The JWT secret signs the playback links too: both say "this app
 		// issued this, and it is still valid", and a deployment that has one
