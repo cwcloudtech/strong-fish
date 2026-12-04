@@ -139,6 +139,20 @@ type aiConnectionPayload struct {
 	Model     string `json:"model"`
 	MaxTokens int    `json:"maxTokens"`
 	Token     string `json:"token"`
+	// OIDC is read for a litellm-oidc-pkjwt provider only.
+	OIDC *aiOIDCPayload `json:"oidc"`
+}
+
+// aiOIDCPayload is the OIDC part of the form. Credentials and p12Password
+// are write-only: blank on an update keeps the stored value.
+type aiOIDCPayload struct {
+	Standard    string `json:"standard"`
+	TokenURL    string `json:"tokenUrl"`
+	Credentials string `json:"credentials"`
+	ClientID    string `json:"clientId"`
+	KeyID       string `json:"keyId"`
+	P12Password string `json:"p12Password"`
+	Scopes      string `json:"scopes"`
 }
 
 // normalize fills in what the member left blank and refuses what cannot work.
@@ -187,7 +201,7 @@ func (h *AIHandler) normalize(w http.ResponseWriter, r *http.Request,
 	// asking for a name before the thing exists is a field people skip.
 	name := strings.TrimSpace(p.Name)
 	if name == "" {
-		name = defaultConnectionName(model)
+		name = defaultConnectionName(firstNonBlank(model, provider.Name))
 	}
 
 	// The answer-length ceiling is the member's to raise, within a sane bound: a
@@ -201,11 +215,79 @@ func (h *AIHandler) normalize(w http.ResponseWriter, r *http.Request,
 		maxTokens = models.MaxMaxTokens
 	}
 
-	return models.AIConnection{
-		Name: name, Provider: provider.Name,
+	connection := models.AIConnection{
+		Name: name, Provider: provider.Name, Format: provider.Format,
 		BaseURL: baseURL, Model: model, MaxTokens: maxTokens,
 		Token: strings.TrimSpace(p.Token),
-	}, true
+	}
+	if provider.Format == models.AIFormatOIDC {
+		// No API key on this one: the access token comes from the OIDC
+		// settings, every time it is spent.
+		connection.Token = ""
+		oidc := aiOIDCPayload{}
+		if p.OIDC != nil {
+			oidc = *p.OIDC
+		}
+		standard := strings.ToLower(strings.TrimSpace(oidc.Standard))
+		if standard == "" {
+			standard = models.AIFormatOpenAI
+		}
+		if !models.IsValidAIStandard(standard) {
+			writeError(w, http.StatusBadRequest, "The standard must be openai or anthropic", CodeInvalidAIOIDC)
+			return models.AIConnection{}, false
+		}
+		connection.OIDC = &models.AIOIDCSettings{
+			Standard: standard,
+			TokenURL: strings.TrimSpace(oidc.TokenURL),
+			ClientID: strings.TrimSpace(oidc.ClientID),
+			KeyID:    strings.TrimSpace(oidc.KeyID),
+			Scopes:   strings.Join(ai.ParseScopes(oidc.Scopes), " "),
+			// Never trimmed: a password may end with a newline on purpose.
+			Credentials: strings.TrimSpace(oidc.Credentials),
+			P12Password: oidc.P12Password,
+		}
+	}
+	return connection, true
+}
+
+// firstNonBlank is the first of values with something in it.
+func firstNonBlank(values ...string) string {
+	for _, value := range values {
+		if strings.TrimSpace(value) != "" {
+			return value
+		}
+	}
+	return ""
+}
+
+// checkOIDC refuses OIDC settings that cannot produce a token request -
+// unreadable credentials, a wrong P12 password, no client ID - with the reason,
+// on save rather than at the first question. stored fills in the secrets the
+// form left blank on an update.
+func checkOIDC(w http.ResponseWriter, connection models.AIConnection, stored *models.AIOIDCSettings) bool {
+	if connection.OIDC == nil {
+		return true
+	}
+	settings := *connection.OIDC
+	if stored != nil {
+		if settings.Credentials == "" {
+			settings.Credentials = stored.Credentials
+		}
+		if settings.P12Password == "" {
+			settings.P12Password = stored.P12Password
+		}
+	}
+	if strings.TrimSpace(settings.Credentials) == "" {
+		writeError(w, http.StatusBadRequest, "The OIDC credentials are required", CodeAIKeyRequired)
+		return false
+	}
+	if _, err := ai.ResolveOIDC(settings); err != nil {
+		// The reason alone: the clients put it in their own sentence.
+		writeError(w, http.StatusBadRequest,
+			strings.TrimPrefix(err.Error(), ai.ErrInvalidOIDC.Error()+": "), CodeInvalidAIOIDC)
+		return false
+	}
+	return true
 }
 
 // defaultConnectionName is "<model>-<8 random characters>", the same shape
@@ -256,7 +338,11 @@ func (h *AIHandler) Create(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if utils.IsBlank(connection.Token) {
+	if connection.OIDC != nil {
+		if !checkOIDC(w, connection, nil) {
+			return
+		}
+	} else if utils.IsBlank(connection.Token) {
 		writeError(w, http.StatusBadRequest, "A key is required", CodeAIKeyRequired)
 		return
 	}
@@ -266,7 +352,7 @@ func (h *AIHandler) Create(w http.ResponseWriter, r *http.Request) {
 		writeStoreError(w, err)
 		return
 	}
-	created.Token = ""
+	created.StripSecrets()
 	writeJSON(w, http.StatusCreated, created)
 }
 
@@ -284,13 +370,16 @@ func (h *AIHandler) Update(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if !checkOIDC(w, connection, owned.OIDC) {
+		return
+	}
 
 	updated, err := h.connections.Update(r.Context(), owned.ID, connection)
 	if err != nil {
 		writeStoreError(w, err)
 		return
 	}
-	updated.Token = ""
+	updated.StripSecrets()
 	writeJSON(w, http.StatusOK, updated)
 }
 

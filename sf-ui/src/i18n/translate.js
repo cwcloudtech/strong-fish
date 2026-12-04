@@ -55,7 +55,9 @@ export function translateError(locale, error) {
   const body = error?.response?.data;
   if (body?.i18n_code) {
     const translated = resolve(dictionaries[locale], body.i18n_code) ?? resolve(dictionaries[DEFAULT_LOCALE], body.i18n_code);
-    if (translated) return translated;
+    // A code whose sentence needs the server's reason (which credential is
+    // wrong, say) carries a {{message}} placeholder for it.
+    if (translated) return String(translated).replaceAll("{{message}}", body.message || "");
   }
   // A 413 does not always come from this API: a reverse proxy in front of it
   // refuses an oversized body itself and answers with its own HTML error page,

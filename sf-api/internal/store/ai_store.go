@@ -34,6 +34,31 @@ type aiConnectionData struct {
 	Model     string `json:"model,omitempty"`
 	MaxTokens int    `json:"maxTokens,omitempty"`
 	Token     string `json:"token,omitempty"`
+	// OIDC holds the non-secret settings of a litellm-oidc-pkjwt connection;
+	// its two secrets sit beside the token, so an update can keep them when
+	// the form leaves them blank the same way it keeps the token.
+	OIDC            *aiOIDCData `json:"oidc,omitempty"`
+	OIDCCredentials string      `json:"oidcCredentials,omitempty"`
+	OIDCP12Password string      `json:"oidcP12Password,omitempty"`
+}
+
+type aiOIDCData struct {
+	Standard string `json:"standard"`
+	TokenURL string `json:"tokenUrl"`
+	ClientID string `json:"clientId,omitempty"`
+	KeyID    string `json:"keyId,omitempty"`
+	Scopes   string `json:"scopes,omitempty"`
+}
+
+// oidcData is the stored, non-secret part of a connection's OIDC settings.
+func oidcData(settings *models.AIOIDCSettings) *aiOIDCData {
+	if settings == nil {
+		return nil
+	}
+	return &aiOIDCData{
+		Standard: settings.Standard, TokenURL: settings.TokenURL,
+		ClientID: settings.ClientID, KeyID: settings.KeyID, Scopes: settings.Scopes,
+	}
 }
 
 const aiConnectionSelect = `
@@ -70,6 +95,15 @@ func scanAIConnection(row pgx.Row, withRole, withOwner, withFormat bool) (models
 	connection.MaxTokens = data.MaxTokens
 	connection.Token = data.Token
 	connection.HasToken = strings.TrimSpace(data.Token) != ""
+	if data.OIDC != nil {
+		connection.OIDC = &models.AIOIDCSettings{
+			Standard: data.OIDC.Standard, TokenURL: data.OIDC.TokenURL,
+			ClientID: data.OIDC.ClientID, KeyID: data.OIDC.KeyID, Scopes: data.OIDC.Scopes,
+			Credentials: data.OIDCCredentials, P12Password: data.OIDCP12Password,
+			CredentialsSet: strings.TrimSpace(data.OIDCCredentials) != "",
+			P12PasswordSet: data.OIDCP12Password != "",
+		}
+	}
 	return connection, nil
 }
 
@@ -170,7 +204,7 @@ func (s *AIStore) ListFor(ctx context.Context, userID string) ([]models.AIConnec
 		// Never out of this function with a credential on it: this is the
 		// list every client renders, and a token that leaves here once is a
 		// token in somebody's browser cache forever.
-		connection.Token = ""
+		connection.StripSecrets()
 		connections = append(connections, connection)
 	}
 	return connections, rows.Err()
@@ -231,11 +265,17 @@ func (s *AIStore) UsableByID(ctx context.Context, userID, connectionID string) (
 
 // Create stores a new connection for ownerID.
 func (s *AIStore) Create(ctx context.Context, ownerID string, connection models.AIConnection) (models.AIConnection, error) {
-	data, err := json.Marshal(aiConnectionData{
+	stored := aiConnectionData{
 		Name: connection.Name, Provider: connection.Provider,
 		BaseURL: connection.BaseURL, Model: connection.Model,
 		MaxTokens: connection.MaxTokens, Token: connection.Token,
-	})
+		OIDC: oidcData(connection.OIDC),
+	}
+	if connection.OIDC != nil {
+		stored.OIDCCredentials = connection.OIDC.Credentials
+		stored.OIDCP12Password = connection.OIDC.P12Password
+	}
+	data, err := json.Marshal(stored)
 	if err != nil {
 		return models.AIConnection{}, err
 	}
@@ -252,28 +292,42 @@ func (s *AIStore) Create(ctx context.Context, ownerID string, connection models.
 // A blank token keeps the stored one. The form cannot show a secret it is not
 // allowed to read, so it submits an empty field whenever the member did not
 // retype one - and taking that literally would wipe the key every time
-// somebody renamed their connection.
+// somebody renamed their connection. The OIDC credentials and P12 password
+// are kept the same way.
 func (s *AIStore) Update(ctx context.Context, id string, connection models.AIConnection) (models.AIConnection, error) {
 	data, err := json.Marshal(aiConnectionData{
 		Name: connection.Name, Provider: connection.Provider,
 		BaseURL: connection.BaseURL, Model: connection.Model,
 		MaxTokens: connection.MaxTokens,
+		OIDC:      oidcData(connection.OIDC),
 	})
 	if err != nil {
 		return models.AIConnection{}, err
 	}
 
 	token := strings.TrimSpace(connection.Token)
+	var credentials, password string
+	if connection.OIDC != nil {
+		credentials = strings.TrimSpace(connection.OIDC.Credentials)
+		password = connection.OIDC.P12Password
+	}
 	return scanAIConnection(s.pool.QueryRow(ctx, `
 		UPDATE ai_connections
-		SET data = (c.data || $2::jsonb) ||
+		SET data = ((CASE WHEN $2::jsonb ? 'oidc' THEN c.data
+		                  ELSE c.data - 'oidc' - 'oidcCredentials' - 'oidcP12Password' END)
+		            || $2::jsonb) ||
 		           CASE WHEN $3 = '' THEN '{}'::jsonb
-		                ELSE jsonb_build_object('token', $3::text) END,
+		                ELSE jsonb_build_object('token', $3::text) END ||
+		           CASE WHEN $4 = '' THEN '{}'::jsonb
+		                ELSE jsonb_build_object('oidcCredentials', $4::text) END ||
+		           CASE WHEN $5 = '' THEN '{}'::jsonb
+		                ELSE jsonb_build_object('oidcP12Password', $5::text) END,
 		    updated_at = now()
 		FROM ai_connections c
 		WHERE ai_connections.id = $1 AND c.id = $1
 		RETURNING ai_connections.id, ai_connections.owner_id::text, ai_connections.data,
-		          ai_connections.created_at, ai_connections.updated_at`, id, data, token), false, false, false)
+		          ai_connections.created_at, ai_connections.updated_at`,
+		id, data, token, credentials, password), false, false, false)
 }
 
 func (s *AIStore) Delete(ctx context.Context, id string) error {

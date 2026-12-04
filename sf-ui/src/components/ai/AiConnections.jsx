@@ -262,6 +262,15 @@ function AiConnectionForm({ connection, providers, busy, onCancel, onSubmit }) {
     model: connection?.model || "",
     maxTokens: connection?.maxTokens ? String(connection.maxTokens) : "",
     token: "",
+    // litellm-oidc-pkjwt only. The credentials and the P12 password are
+    // write-only like the token: blank keeps what is stored.
+    standard: connection?.oidc?.standard || "openai",
+    tokenUrl: connection?.oidc?.tokenUrl || "",
+    credentials: "",
+    clientId: connection?.oidc?.clientId || "",
+    keyId: connection?.oidc?.keyId || "",
+    p12Password: "",
+    scopes: connection?.oidc?.scopes || "",
   });
 
   // Everything the form shows about a provider - its address, its models, what
@@ -269,6 +278,8 @@ function AiConnectionForm({ connection, providers, busy, onCancel, onSubmit }) {
   // picker because they are that provider's own values, not a fixed example of
   // somebody else's.
   const defaults = providers.find((provider) => provider.name === form.provider);
+  const oidc = defaults?.format === OIDC_FORMAT;
+  const detected = detectOidcCredentials(form.credentials);
 
   const set = (field) => (event) =>
     setForm((current) => ({ ...current, [field]: event.target.value }));
@@ -293,7 +304,7 @@ function AiConnectionForm({ connection, providers, busy, onCancel, onSubmit }) {
   // points at, plus the suffix. The API fills a blank name exactly this way,
   // so what the placeholder promised is what gets saved.
   const model = form.model.trim() || defaults?.defaultModel || "";
-  const suggestedName = model ? `${model}-${suffix}` : "";
+  const suggestedName = `${model || form.provider}-${suffix}`;
 
   const submit = (event) => {
     event.preventDefault();
@@ -305,7 +316,20 @@ function AiConnectionForm({ connection, providers, busy, onCancel, onSubmit }) {
       // Blank, or anything that is not a positive number, leaves it to the API,
       // which fills in the default - so the member never has to know the number.
       maxTokens: Number.parseInt(form.maxTokens, 10) || 0,
-      token: form.token.trim(),
+      token: oidc ? "" : form.token.trim(),
+      ...(oidc
+        ? {
+            oidc: {
+              standard: form.standard,
+              tokenUrl: form.tokenUrl.trim(),
+              credentials: form.credentials.trim(),
+              clientId: form.clientId.trim(),
+              keyId: form.keyId.trim(),
+              p12Password: form.p12Password,
+              scopes: form.scopes.trim(),
+            },
+          }
+        : {}),
     });
   };
 
@@ -374,6 +398,87 @@ function AiConnectionForm({ connection, providers, busy, onCancel, onSubmit }) {
         </div>
       </div>
 
+      {oidc ? (
+        <>
+          <div className="sf-row" style={{ gap: "0.6rem", flexWrap: "wrap" }}>
+            <div className="sf-field" style={{ flex: 1, minWidth: 180 }}>
+              <label className="sf-label">{t("ai.oidc.standard")}</label>
+              <Select
+                options={[
+                  { value: "openai", label: "OpenAI" },
+                  { value: "anthropic", label: "Anthropic" },
+                ]}
+                value={form.standard}
+                onChange={(standard) => setForm((current) => ({ ...current, standard }))}
+              />
+              <p className="sf-muted" style={{ fontSize: "0.8rem" }}>{t("ai.oidc.standardHelp")}</p>
+            </div>
+            <div className="sf-field" style={{ flex: 2, minWidth: 220 }}>
+              <label className="sf-label">{t("ai.oidc.tokenUrl")}</label>
+              <input
+                className="sf-input"
+                value={form.tokenUrl}
+                onChange={set("tokenUrl")}
+                placeholder="https://"
+                required
+              />
+              <p className="sf-muted" style={{ fontSize: "0.8rem" }}>{t("ai.oidc.tokenUrlHelp")}</p>
+            </div>
+          </div>
+
+          <div className="sf-field">
+            <label className="sf-label">{t("ai.oidc.credentials")}</label>
+            <textarea
+              className="sf-input"
+              rows={4}
+              autoComplete="off"
+              spellCheck={false}
+              value={form.credentials}
+              onChange={set("credentials")}
+              placeholder={
+                connection?.oidc?.credentialsSet ? t("ai.oidc.credentialsSet") : t("ai.oidc.credentialsPlaceholder")
+              }
+              style={{ fontFamily: "monospace", fontSize: "0.8rem" }}
+            />
+            <p className="sf-muted" style={{ fontSize: "0.8rem" }}>
+              {form.credentials.trim()
+                ? t(`ai.oidc.detected.${detected}`)
+                : connection?.oidc?.credentialsSet
+                  ? t("ai.tokenKeep")
+                  : t("ai.oidc.credentialsHelp")}
+            </p>
+          </div>
+
+          <div className="sf-row" style={{ gap: "0.6rem", flexWrap: "wrap" }}>
+            <div className="sf-field" style={{ flex: 1, minWidth: 180 }}>
+              <label className="sf-label">{t("ai.oidc.clientId")}</label>
+              <input className="sf-input" value={form.clientId} onChange={set("clientId")} />
+            </div>
+            <div className="sf-field" style={{ flex: 1, minWidth: 180 }}>
+              <label className="sf-label">{t("ai.oidc.keyId")}</label>
+              <input className="sf-input" value={form.keyId} onChange={set("keyId")} />
+            </div>
+            <div className="sf-field" style={{ flex: 1, minWidth: 180 }}>
+              <label className="sf-label">{t("ai.oidc.p12Password")}</label>
+              <input
+                className="sf-input"
+                type="password"
+                autoComplete="off"
+                value={form.p12Password}
+                onChange={set("p12Password")}
+                placeholder={connection?.oidc?.p12PasswordSet ? t("ai.tokenSet") : ""}
+              />
+            </div>
+          </div>
+          <p className="sf-muted" style={{ fontSize: "0.8rem", marginTop: 0 }}>{t("ai.oidc.idsHelp")}</p>
+
+          <div className="sf-field">
+            <label className="sf-label">{t("ai.oidc.scopes")}</label>
+            <input className="sf-input" value={form.scopes} onChange={set("scopes")} />
+            <p className="sf-muted" style={{ fontSize: "0.8rem" }}>{t("ai.oidc.scopesHelp")}</p>
+          </div>
+        </>
+      ) : (
       <div className="sf-field">
         <label className="sf-label">{t("ai.token")}</label>
         <input
@@ -388,6 +493,7 @@ function AiConnectionForm({ connection, providers, busy, onCancel, onSubmit }) {
           {connection?.hasToken ? t("ai.tokenKeep") : t("ai.tokenHelp")}
         </p>
       </div>
+      )}
 
       <div className="sf-row" style={{ gap: "0.5rem" }}>
         <button className="sf-button" type="submit" disabled={busy}>
@@ -399,6 +505,46 @@ function AiConnectionForm({ connection, providers, busy, onCancel, onSubmit }) {
       </div>
     </form>
   );
+}
+
+/** The catalogue format of the OIDC (private_key_jwt) gateway provider. */
+const OIDC_FORMAT = "litellm-oidc-pkjwt";
+
+/** Base64 to a binary string, ignoring whitespace; null when it is not base64. */
+function fromBase64(value) {
+  try {
+    return window.atob(value.replace(/\s+/g, ""));
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * What the pasted OIDC credentials look like - "json", "p12", "pem" or
+ * "invalid" - for the hint under the textarea. The same rules the API applies
+ * on save, which has the last word (it also checks the P12 password).
+ */
+export function detectOidcCredentials(raw) {
+  const value = (raw || "").trim();
+  if (!value) return "invalid";
+  const isJson = (text) => {
+    if (!text || !text.trim().startsWith("{")) return false;
+    try {
+      return typeof JSON.parse(text) === "object";
+    } catch {
+      return false;
+    }
+  };
+  if (isJson(value)) return "json";
+  if (value.includes("-----BEGIN ")) return "pem";
+  const decoded = fromBase64(value);
+  if (decoded === null) return "invalid";
+  if (isJson(decoded)) return "json";
+  if (decoded.includes("-----BEGIN ")) return "pem";
+  if (decoded.charCodeAt(0) === 0x30) return "p12";
+  const inner = fromBase64(decoded);
+  if (inner !== null && inner.charCodeAt(0) === 0x30) return "p12";
+  return "invalid";
 }
 
 /** Who else may put questions through this connection. */

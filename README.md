@@ -723,6 +723,23 @@ tool), which is not what a strong-fish member asked. A tool call travels as
 Gemini-backed adapter matches results by name), and an answer with
 `tool_calls` may have an empty `response`.
 
+**LiteLLM + OIDC + PKJWT** (`litellm-oidc-pkjwt`, `V30`) is an AI gateway
+behind an OIDC authorization server. It has no API key: the API gets a Bearer
+access token by the client credentials grant, authenticating with a JWT
+assertion signed by the client's private key (`private_key_jwt`, RFC 7523 -
+RS256, `kid` header, `iss` = `sub` = client ID, `aud` = token URL, 5 minutes),
+caches it until a minute before it expires, and renews it once on a `401`. The
+connection picks the gateway's **standard** - OpenAI (`<base>/v1/chat/completions`)
+or Anthropic (`<base>/v1/messages`, with `anthropic-version`) - and the request
+goes through that format's adapter unchanged. Its settings are in the
+connection's JSONB (`data.oidc`: `standard`, `tokenUrl`, `clientId`, `keyId`,
+`scopes`); the **credentials** (a PKCS#12 bundle in base64 or a credentials
+JSON `{client_id, kid, pkcs12, password, scope}`, auto-detected, a PEM key
+also accepted) and the **P12 password** are write-only like a key
+(`data.oidcCredentials`, `data.oidcP12Password`; the API only returns
+`credentialsSet` / `p12PasswordSet`, a blank field keeps them), and are checked
+on save. Scopes are only sent when set.
+
 What the table says about models is a **suggestion, never a constraint**. The
 form autocompletes from it and takes anything the member types: a vendor ships
 a model the day before the table hears about it, and an app that refuses it is

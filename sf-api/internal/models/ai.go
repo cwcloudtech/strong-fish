@@ -22,7 +22,40 @@ const (
 	// `adapter` field. It takes this app's tools like the vendors' formats
 	// do, as long as `tools` is always sent (see ai.askCWCloud).
 	AIFormatCWCloud = "cwcloud"
+	// AIFormatOIDC is an AI gateway (typically LiteLLM) behind an OIDC
+	// authorization server: a Bearer access token obtained by the client
+	// credentials grant with a private_key_jwt assertion, then OpenAI's or
+	// Anthropic's API as the connection's standard says (see AIOIDCSettings).
+	AIFormatOIDC = "litellm-oidc-pkjwt"
 )
+
+// AIOIDCSettings is how a litellm-oidc-pkjwt connection gets its access token,
+// and which API the gateway speaks.
+//
+// Credentials and P12Password are write-only, like a connection's token: set
+// through the form, never sent back, only the two "set" flags are.
+type AIOIDCSettings struct {
+	// Standard is the API flavour of the gateway: openai or anthropic.
+	Standard string `json:"standard"`
+	// TokenURL is the OIDC token endpoint, also the assertion audience.
+	TokenURL string `json:"tokenUrl"`
+	// ClientID and KeyID may be blank when the credentials JSON carries them.
+	ClientID string `json:"clientId,omitempty"`
+	KeyID    string `json:"keyId,omitempty"`
+	// Scopes, space or comma separated; blank sends none (or the JSON's).
+	Scopes string `json:"scopes,omitempty"`
+	// Credentials is one pasted value: a PKCS#12 bundle in base64, a
+	// credentials JSON, or a PEM private key - detected, not declared.
+	Credentials    string `json:"-"`
+	P12Password    string `json:"-"`
+	CredentialsSet bool   `json:"credentialsSet"`
+	P12PasswordSet bool   `json:"p12PasswordSet"`
+}
+
+// IsValidAIStandard reports whether standard is an API a gateway may speak.
+func IsValidAIStandard(standard string) bool {
+	return standard == AIFormatOpenAI || standard == AIFormatAnthropic
+}
 
 // AIProviderInfo is one row of the provider catalogue (see the ai_providers
 // table): where a provider lives, how to talk to it, and what it serves.
@@ -103,6 +136,9 @@ type AIConnection struct {
 	// HasToken is that answer, so a form can say "a key is saved" and offer
 	// to replace it rather than showing a blank field that would wipe it.
 	HasToken bool `json:"hasToken"`
+	// OIDC is set on litellm-oidc-pkjwt connections, which authenticate
+	// with these settings instead of Token.
+	OIDC *AIOIDCSettings `json:"oidc,omitempty"`
 	// Role is the caller's own role, filled in by the queries that read a
 	// connection for somebody.
 	Role      string    `json:"role,omitempty"`
@@ -115,9 +151,23 @@ type AIConnection struct {
 // shape check, not a reachability one: the first question is what finds out
 // whether the key actually works.
 func (c AIConnection) Configured() bool {
-	return strings.TrimSpace(c.Provider) != "" &&
-		strings.TrimSpace(c.BaseURL) != "" &&
-		strings.TrimSpace(c.Token) != ""
+	if strings.TrimSpace(c.Provider) == "" || strings.TrimSpace(c.BaseURL) == "" {
+		return false
+	}
+	if c.Format == AIFormatOIDC || c.Provider == AIFormatOIDC {
+		return c.OIDC != nil && strings.TrimSpace(c.OIDC.Credentials) != ""
+	}
+	return strings.TrimSpace(c.Token) != ""
+}
+
+// StripSecrets drops every credential before a connection leaves the API,
+// keeping only the flags saying which are stored.
+func (c *AIConnection) StripSecrets() {
+	c.Token = ""
+	if c.OIDC != nil {
+		c.OIDC.Credentials = ""
+		c.OIDC.P12Password = ""
+	}
 }
 
 // AIGrant is one line of a connection's access list, as its owner reads it.
