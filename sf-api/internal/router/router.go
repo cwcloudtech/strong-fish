@@ -406,6 +406,9 @@ func New(h Handlers, users *store.UserStore, clubs *store.ClubStore, o Options) 
 					// which subscription answers when nobody picks - so it
 					// has its own endpoint rather than riding on an edit.
 					r.Put("/order", h.AI.Reorder)
+					// Test the connection: the form's unsaved values, one
+					// minimal question, nothing saved (same rights as a save).
+					r.Post("/test", h.AI.TestConnection)
 
 					r.Route("/{connectionId}", func(r chi.Router) {
 						r.Put("/", h.AI.Update)

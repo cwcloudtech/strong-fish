@@ -52,6 +52,22 @@ export function DebugConsole({ error }) {
   ]
     .filter(Boolean)
     .join("\n");
+  return (
+    <TextConsole
+      title={`${t("common.troubleshoot")}${provider ? ` \u2014 ${provider}` : ""}`}
+      text={text}
+    />
+  );
+}
+
+/**
+ * A collapsible console of plain text with a copy icon copying all of it -
+ * the troubleshooting block under a failed AI call, and the "request to
+ * reproduce" of a connection test. Themed with the app's tokens, so it reads
+ * the same in light and dark mode.
+ */
+export function TextConsole({ title, text, defaultOpen = false, children }) {
+  const { t } = useI18n();
   const copy = () => {
     try {
       navigator.clipboard?.writeText(text);
@@ -61,13 +77,14 @@ export function DebugConsole({ error }) {
     }
   };
   return (
-    <details className="sf-console">
-      <summary>{t("common.troubleshoot")}{provider ? ` \u2014 ${provider}` : ""}</summary>
+    <details className="sf-console" open={defaultOpen}>
+      <summary>{title}</summary>
       <div className="sf-console-bar">
         <button type="button" className="sf-console-copy" onClick={copy} title={t("common.copy")}>
           <FiCopy /> {t("common.copy")}
         </button>
       </div>
+      {children}
       <pre className="sf-console-body">{text}</pre>
     </details>
   );

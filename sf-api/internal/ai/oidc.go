@@ -413,7 +413,10 @@ func (c *Client) oidcAccessToken(ctx context.Context, config OIDCConfig, key str
 	entry := c.oidc.entry(key)
 	entry.mu.Lock()
 	defer entry.mu.Unlock()
-	if entry.access != "" && time.Until(entry.expires) > oidcExpiryDelta {
+	// A connection test never reads the cache: the token endpoint (or the
+	// signing) is part of what it tests. The fresh token is still cached.
+	trace := traceFrom(ctx)
+	if trace == nil && entry.access != "" && time.Until(entry.expires) > oidcExpiryDelta {
 		return entry.access, nil
 	}
 	var access string
@@ -433,6 +436,12 @@ func (c *Client) oidcAccessToken(ctx context.Context, config OIDCConfig, key str
 	}
 	if err != nil {
 		return "", err
+	}
+	if trace != nil {
+		trace.AddSecrets(access)
+		trace.mu.Lock()
+		trace.BearerExpiresAt = expires
+		trace.mu.Unlock()
 	}
 	entry.access, entry.expires = access, expires
 	return access, nil
@@ -468,12 +477,40 @@ func (c *Client) requestOIDCToken(ctx context.Context, config OIDCConfig) (strin
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("Accept", "application/json")
 
+	// A connection test records the token request, the signed assertion in
+	// clear (short-lived, and only ever returned to the member testing).
+	var traced *TracedCall
+	if trace := traceFrom(ctx); trace != nil {
+		trace.AddSecrets(assertion)
+		traced = &TracedCall{Request: TracedRequest{
+			Method: http.MethodPost, URL: config.TokenURL, Body: form.Encode(),
+			Headers: map[string]string{
+				"Content-Type": "application/x-www-form-urlencoded", "Accept": "application/json",
+			},
+		}}
+		trace.mu.Lock()
+		trace.Token = traced
+		trace.mu.Unlock()
+	}
+
 	resp, err := c.http.Do(req)
 	if err != nil {
+		if traced != nil {
+			traced.Error = redact(err.Error(), []string{assertion})
+		}
 		return "", time.Time{}, fmt.Errorf("ai: OIDC token request: %w", err)
 	}
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if traced != nil {
+		traced.Status = resp.StatusCode
+		if err != nil {
+			traced.Error = redact(err.Error(), []string{assertion})
+		} else if resp.StatusCode != http.StatusOK {
+			// Never the body of a success: it carries the access token.
+			traced.Response = redact(traceResponse(raw), []string{assertion})
+		}
+	}
 	if err != nil {
 		return "", time.Time{}, err
 	}

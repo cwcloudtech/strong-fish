@@ -268,7 +268,9 @@ func main() {
 		// prompt and deleted after the answer - never the member's own credential.
 		WithToolKeys(apiKeyStore, cfg.AIToolKeyTTL).
 		// Labels the built-in MCP server's serverInfo (POST /v1/ai/mcp).
-		WithVersion(cfg.Version)
+		WithVersion(cfg.Version).
+		// Failed connection tests and saves go to Discord (secrets masked).
+		WithNotify(notifier)
 	// The two know each other: the device screens ask the model for a reading
 	// of the last ninety days, and the chat is told what the last day looked
 	// like. Wired here rather than in a constructor, because neither can be

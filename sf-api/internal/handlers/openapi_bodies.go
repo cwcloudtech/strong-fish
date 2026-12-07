@@ -128,6 +128,7 @@ func EndpointDocs() map[string]openapi.EndpointDoc {
 		// --- the member's own model connections ---
 		"POST /v1/users/me/ai-connections/":                      body(aiConnectionPayload{}),
 		"PUT /v1/users/me/ai-connections/order":                  body(aiOrderPayload{}),
+		"POST /v1/users/me/ai-connections/test":                  body(aiConnectionTestPayload{}),
 		"PUT /v1/users/me/ai-connections/{connectionId}/":        body(aiConnectionPayload{}),
 		"POST /v1/users/me/ai-connections/{connectionId}/shares": body(aiGrantPayload{}),
 

@@ -9,6 +9,7 @@ import {
   FiPlus,
   FiTrash2,
   FiUsers,
+  FiZap,
 } from "react-icons/fi";
 
 import AutocompleteInput from "../common/AutocompleteInput";
@@ -19,7 +20,7 @@ import toastOptions from "../../utils/toastOptions";
 import { cwcloudSignupUrl } from "../../utils/cwcloudUrl";
 import { ai as aiApi, search as searchApi } from "../../api/services";
 import useToastError from "../../utils/useToast";
-import { ErrorMessage } from "../common/Feedback";
+import { ErrorMessage, TextConsole } from "../common/Feedback";
 import { useAuth } from "../../context/AuthContext";
 import { useI18n } from "../../i18n/I18nContext";
 
@@ -255,6 +256,7 @@ export default function AiConnections() {
  */
 function AiConnectionForm({ connection, providers, busy, onCancel, onSubmit }) {
   const { t } = useI18n();
+  const toastError = useToastError();
   // The random half of the suggested name, minted once for this form: it must
   // not change under the member while they look at it, and two connections to
   // the same model have to be tellable apart.
@@ -293,10 +295,16 @@ function AiConnectionForm({ connection, providers, busy, onCancel, onSubmit }) {
   const oidc = defaults?.format === OIDC_FORMAT;
   const detected = detectOidcCredentials(form.credentials);
 
-  // The headers modal, and the OIDC "Advanced configuration" panel: collapsed
-  // unless the connection already has one of its optional values set, so a
-  // stored value is never hidden by surprise.
-  const [headersOpen, setHeadersOpen] = useState(false);
+  // "Test the connection": in flight, its last result (the request to
+  // reproduce and, on failure, the troubleshooting console), and the last
+  // refused save (the same console). Cleared on every submit and test.
+  const [testing, setTesting] = useState(false);
+  const [testResult, setTestResult] = useState(null);
+  const [saveFailure, setSaveFailure] = useState(null);
+
+  // The OIDC "Advanced configuration" panel: collapsed unless the connection
+  // already has one of its optional values set, so a stored value is never
+  // hidden by surprise.
   const [advancedOpen, setAdvancedOpen] = useState(() => {
     const settings = connection?.oidc;
     const customTokens = connection?.maxTokens && connection.maxTokens !== DEFAULT_MAX_TOKENS;
@@ -337,9 +345,8 @@ function AiConnectionForm({ connection, providers, busy, onCancel, onSubmit }) {
   const model = form.model.trim() || defaults?.defaultModel || "";
   const suggestedName = `${model || form.provider}-${suffix}`;
 
-  const submit = async (event) => {
-    event.preventDefault();
-    const error = await onSubmit({
+  // What a save and a test send: the form's current values.
+  const payload = () => ({
       name: form.name.trim() || suggestedName,
       provider: form.provider,
       baseUrl: form.baseUrl.trim() || defaults?.defaultUrl || "",
@@ -366,10 +373,48 @@ function AiConnectionForm({ connection, providers, busy, onCancel, onSubmit }) {
       headers: form.headers
         .filter((header) => header.name.trim() || header.value.trim())
         .map((header) => ({ name: header.name.trim(), value: header.value })),
-    });
+  });
+
+  const submit = async (event) => {
+    event.preventDefault();
+    setTestResult(null);
+    setSaveFailure(null);
+    const error = await onSubmit(payload());
+    if (error) setSaveFailure(saveFailureOf(error, payload().baseUrl));
     // A refusal about the OIDC settings is about a field of the advanced
     // panel: open it so the member sees what to fix.
     if (oidc && error?.response?.data?.i18n_code === OIDC_ERROR_CODE) setAdvancedOpen(true);
+  };
+
+  // Tests the unsaved values (with the id when editing, so the blank secrets
+  // are the stored ones). Nothing is saved.
+  const test = async () => {
+    setTesting(true);
+    setTestResult(null);
+    setSaveFailure(null);
+    try {
+      const result = await aiApi.testConnection({ ...payload(), id: connection?.id || "" });
+      setTestResult(result);
+      if (result?.ok) {
+        toast.success(
+          t("ai.test.ok", { code: result.http_code ?? "-", duration: result.duration_ms ?? 0 }),
+          toastOptions
+        );
+      }
+    } catch (error) {
+      // Refused like a save (a 400 on the form's values): the same console.
+      toastError(error);
+      setSaveFailure(saveFailureOf(error, payload().baseUrl));
+      if (oidc && error?.response?.data?.i18n_code === OIDC_ERROR_CODE) setAdvancedOpen(true);
+    } finally {
+      setTesting(false);
+    }
+  };
+
+  const cancel = () => {
+    setTestResult(null);
+    setSaveFailure(null);
+    onCancel();
   };
 
   const maxTokensField = (
@@ -549,32 +594,40 @@ function AiConnectionForm({ connection, providers, busy, onCancel, onSubmit }) {
       </div>
       )}
 
-      {/* Extra headers, every provider: edited in a modal, saved with the
-          subscription. */}
+      {/* Extra headers, every provider: a datatable like CWCloud's external
+          adapters, saved with the subscription. */}
       <div className="sf-field">
-        <button type="button" className="sf-button-ghost" onClick={() => setHeadersOpen(true)}>
-          {t("ai.headers.button", { count: form.headers.length })}
-        </button>
-      </div>
-      {headersOpen ? (
-        <AiHeadersModal
+        <AiHeadersTable
           headers={form.headers}
-          onApply={(headers) => {
-            setForm((current) => ({ ...current, headers }));
-            setHeadersOpen(false);
-          }}
-          onClose={() => setHeadersOpen(false)}
+          onChange={(headers) => setForm((current) => ({ ...current, headers }))}
         />
-      ) : null}
+      </div>
 
-      <div className="sf-row" style={{ gap: "0.5rem" }}>
-        <button className="sf-button" type="submit" disabled={busy}>
+      <div className="sf-row" style={{ gap: "0.5rem", flexWrap: "wrap" }}>
+        <button className="sf-button" type="submit" disabled={busy || testing}>
           {t("common.save")}
         </button>
-        <button className="sf-button-ghost" type="button" onClick={onCancel}>
+        <button className="sf-button sf-button-secondary" type="button" onClick={test} disabled={busy || testing}>
+          <FiZap /> {testing ? t("ai.test.running") : t("ai.test.button")}
+        </button>
+        <button className="sf-button-ghost" type="button" onClick={cancel}>
           {t("common.cancel")}
         </button>
       </div>
+
+      {testResult && !testResult.ok ? (
+        <TextConsole title={t("ai.test.troubleshoot")} text={troubleshootText(testResult, t)} defaultOpen />
+      ) : null}
+      {saveFailure ? (
+        <TextConsole title={t("ai.test.troubleshoot")} text={troubleshootText(saveFailure, t)} defaultOpen />
+      ) : null}
+      {testResult && (testResult.request || testResult.token_request) ? (
+        <TextConsole title={t("ai.test.reproduce")} text={reproduceText(testResult, t)}>
+          <p className="sf-muted" style={{ fontSize: "0.8rem", margin: "0.4rem 0 0" }}>
+            {t("ai.test.reproduceHelp")}
+          </p>
+        </TextConsole>
+      ) : null}
     </form>
   );
 }
@@ -591,75 +644,110 @@ const DEFAULT_MAX_TOKENS = 4096;
 /** How many extra headers a subscription may carry (the API's limit too). */
 const MAX_HEADERS = 20;
 
-/**
- * The extra headers of a subscription, edited on a copy: OK hands the rows
- * back to the form (saved with the subscription), Cancel drops the changes.
- * Values are write-only: a stored one shows as "leave blank to keep".
- */
-function AiHeadersModal({ headers, onApply, onClose }) {
-  const { t } = useI18n();
-  const [rows, setRows] = useState(() => headers.map((header) => ({ ...header })));
+/** The headers the API sets itself on a model call (refused as extra ones). */
+const RESERVED_HEADERS = [
+  "authorization",
+  "x-api-key",
+  "x-goog-api-key",
+  "anthropic-version",
+  "content-type",
+  "accept",
+  "x-auth-token",
+];
 
-  const setRow = (index, field) => (event) =>
-    setRows((current) =>
-      current.map((row, i) => (i === index ? { ...row, [field]: event.target.value } : row))
+/** An RFC 7230 token: what a header name may be made of. */
+const HEADER_NAME = /^[A-Za-z0-9!#$%&'*+\-.^_`|~]+$/;
+
+/** How a stored or typed header value shows: never the value itself. */
+const MASKED_VALUE = "••••••";
+
+/**
+ * Why a header cannot be saved - the API's own rules, checked before the
+ * modal closes - as an i18n key, or null. `others` are the other rows' names;
+ * `keep` is whether a blank value keeps the stored one.
+ */
+export function headerError(name, value, others, keep) {
+  const trimmed = name.trim();
+  if (!trimmed) return "ai.headers.errors.nameRequired";
+  if (!HEADER_NAME.test(trimmed)) return "ai.headers.errors.invalidName";
+  if (RESERVED_HEADERS.includes(trimmed.toLowerCase())) return "ai.headers.errors.reserved";
+  if (others.some((other) => other.trim().toLowerCase() === trimmed.toLowerCase())) {
+    return "ai.headers.errors.duplicate";
+  }
+  if (/[\r\n]/.test(value)) return "ai.headers.errors.lineBreak";
+  if (!value.trim() && !keep) return "ai.headers.errors.valueRequired";
+  return null;
+}
+
+/**
+ * The extra headers of a subscription, as CWCloud's external adapters show
+ * them: a collapsible section (closed when there is none) holding a datatable
+ * - a title bar with an add icon, then #, name, value (always masked) and the
+ * edit / delete icons - or an empty state. Add and edit open a small modal.
+ */
+function AiHeadersTable({ headers, onChange }) {
+  const { t } = useI18n();
+  const [open, setOpen] = useState(headers.length > 0);
+  // The row being edited: its index, -1 when adding, null when closed.
+  const [editing, setEditing] = useState(null);
+
+  const save = (row) => {
+    onChange(
+      editing === -1 ? [...headers, row] : headers.map((header, index) => (index === editing ? row : header))
     );
+    setEditing(null);
+  };
 
   return (
-    <Modal
-      title={t("ai.headers.title")}
-      onClose={onClose}
-      wide
-      actions={
-        <>
-          <button type="button" className="sf-button sf-button-secondary" onClick={onClose}>
-            {t("common.cancel")}
-          </button>
-          <button type="button" className="sf-button" onClick={() => onApply(rows)}>
-            {t("ai.headers.ok")}
-          </button>
-        </>
-      }
-    >
-      <p className="sf-muted" style={{ fontSize: "0.8rem", marginTop: 0 }}>{t("ai.headers.help")}</p>
-      {rows.length ? (
-        <table style={{ width: "100%", borderCollapse: "collapse" }}>
+    <details className="sf-headers" open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary>
+        {t("ai.headers.title")} ({headers.length})
+      </summary>
+      <div className="sf-headers-bar">
+        <span className="sf-label" style={{ margin: 0 }}>{t("ai.headers.tableTitle")}</span>
+        <button
+          type="button"
+          className="sf-button-ghost sf-button-sm"
+          onClick={() => setEditing(-1)}
+          disabled={headers.length >= MAX_HEADERS}
+          aria-label={t("ai.headers.add")}
+          title={t("ai.headers.add")}
+        >
+          <FiPlus />
+        </button>
+      </div>
+      {headers.length ? (
+        <table className="sf-headers-table">
           <thead>
             <tr>
-              <th className="sf-label" style={{ textAlign: "start" }}>{t("ai.headers.name")}</th>
-              <th className="sf-label" style={{ textAlign: "start" }}>{t("ai.headers.value")}</th>
-              <th aria-hidden="true" />
+              <th style={{ width: "1%" }}>#</th>
+              <th>{t("ai.headers.name")}</th>
+              <th>{t("ai.headers.value")}</th>
+              <th className="sf-headers-actions">{t("ai.headers.actions")}</th>
             </tr>
           </thead>
           <tbody>
-            {rows.map((row, index) => (
-              <tr key={index}>
-                <td style={{ padding: "0.2rem 0.4rem 0.2rem 0" }}>
-                  <input
-                    className="sf-input"
-                    value={row.name}
-                    onChange={setRow(index, "name")}
-                    aria-label={t("ai.headers.name")}
-                    autoComplete="off"
-                    spellCheck={false}
-                  />
+            {headers.map((header, index) => (
+              <tr key={`${header.name}-${index}`}>
+                <td>{index + 1}</td>
+                <td>
+                  <code>{header.name}</code>
                 </td>
-                <td style={{ padding: "0.2rem 0.4rem 0.2rem 0" }}>
-                  <input
-                    className="sf-input"
-                    type="password"
-                    autoComplete="off"
-                    value={row.value}
-                    onChange={setRow(index, "value")}
-                    placeholder={row.hasValue ? t("ai.headers.valueKeep") : ""}
-                    aria-label={t("ai.headers.value")}
-                  />
-                </td>
-                <td style={{ width: "1%" }}>
+                <td>{header.value || header.hasValue ? MASKED_VALUE : ""}</td>
+                <td className="sf-headers-actions">
                   <button
                     type="button"
-                    className="sf-button-ghost"
-                    onClick={() => setRows((current) => current.filter((_, i) => i !== index))}
+                    className="sf-button-ghost sf-button-sm"
+                    onClick={() => setEditing(index)}
+                    aria-label={t("common.edit")}
+                    title={t("common.edit")}
+                  >
+                    <FiEdit2 />
+                  </button>
+                  <button
+                    type="button"
+                    className="sf-button-ghost sf-button-sm"
+                    onClick={() => onChange(headers.filter((_, i) => i !== index))}
                     aria-label={t("ai.headers.remove")}
                     title={t("ai.headers.remove")}
                   >
@@ -671,19 +759,182 @@ function AiHeadersModal({ headers, onApply, onClose }) {
           </tbody>
         </table>
       ) : (
-        <p className="sf-muted">{t("ai.headers.none")}</p>
+        <p className="sf-headers-empty">{t("ai.headers.none")}</p>
       )}
-      <button
-        type="button"
-        className="sf-button-ghost"
-        style={{ marginTop: "0.5rem" }}
-        disabled={rows.length >= MAX_HEADERS}
-        onClick={() => setRows((current) => [...current, { name: "", value: "", hasValue: false }])}
-      >
-        <FiPlus /> {t("ai.headers.add")}
-      </button>
+      <p className="sf-muted" style={{ fontSize: "0.8rem", margin: 0, padding: "0.4rem 0.7rem" }}>
+        {t("ai.headers.help")}
+      </p>
+      {editing !== null ? (
+        <AiHeaderModal
+          header={editing === -1 ? null : headers[editing]}
+          others={headers.filter((_, index) => index !== editing).map((header) => header.name)}
+          onSave={save}
+          onClose={() => setEditing(null)}
+        />
+      ) : null}
+    </details>
+  );
+}
+
+/**
+ * Add or edit one header: its name and its (masked) value, validated with the
+ * API's rules before it closes. Editing a stored header with a blank value
+ * keeps the stored value, as long as the name is unchanged. No <form> here: the
+ * modal is portaled, and a submit would bubble to the subscription form.
+ */
+function AiHeaderModal({ header, others, onSave, onClose }) {
+  const { t } = useI18n();
+  const [name, setName] = useState(header?.name || "");
+  const [value, setValue] = useState("");
+  const [error, setError] = useState(null);
+  // A blank value keeps what is stored (or what was typed earlier, unsaved)
+  // under the same name.
+  const keepable = Boolean(header && (header.hasValue || header.value));
+  const keeps = keepable && name.trim().toLowerCase() === header.name.trim().toLowerCase();
+
+  const apply = () => {
+    const problem = headerError(name, value, others, keeps);
+    if (problem) {
+      setError(problem);
+      return;
+    }
+    const trimmed = name.trim();
+    onSave(
+      value.trim()
+        ? { name: trimmed, value, hasValue: Boolean(header?.hasValue) }
+        : { ...header, name: trimmed }
+    );
+  };
+  const onKeyDown = (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      event.stopPropagation();
+      apply();
+    }
+  };
+
+  return (
+    <Modal
+      title={header ? t("ai.headers.edit") : t("ai.headers.add")}
+      onClose={onClose}
+      actions={
+        <>
+          <button type="button" className="sf-button sf-button-secondary" onClick={onClose}>
+            {t("common.cancel")}
+          </button>
+          <button type="button" className="sf-button" onClick={apply}>
+            {t("ai.headers.ok")}
+          </button>
+        </>
+      }
+    >
+      <div className="sf-field">
+        <label className="sf-label">{t("ai.headers.name")}</label>
+        <input
+          className="sf-input"
+          value={name}
+          onChange={(event) => setName(event.target.value)}
+          onKeyDown={onKeyDown}
+          autoComplete="off"
+          spellCheck={false}
+          placeholder="X-Tenant"
+          autoFocus
+        />
+      </div>
+      <div className="sf-field">
+        <label className="sf-label">{t("ai.headers.value")}</label>
+        <input
+          className="sf-input"
+          type="password"
+          autoComplete="off"
+          value={value}
+          onChange={(event) => setValue(event.target.value)}
+          onKeyDown={onKeyDown}
+          placeholder={keeps ? t("ai.headers.valueKeep") : ""}
+        />
+      </div>
+      {error ? <p className="sf-error">{t(error, { max: MAX_HEADERS })}</p> : null}
     </Modal>
   );
+}
+
+/** A refused save (or test), in the shape the troubleshooting console reads. */
+function saveFailureOf(error, endpoint) {
+  const response = error?.response;
+  const data = response?.data;
+  return {
+    http_code: response?.status ?? null,
+    endpoint,
+    step: "save",
+    cid: response?.headers?.["x-cid"] || "",
+    body: data === undefined ? error?.message || "" : typeof data === "string" ? data : JSON.stringify(data),
+  };
+}
+
+/** A body pretty-printed when it is JSON, as is otherwise. */
+function prettyBody(body) {
+  if (!body) return "";
+  try {
+    return JSON.stringify(JSON.parse(body), null, 2);
+  } catch {
+    return body;
+  }
+}
+
+/** The troubleshooting console's text: what failed, where, and the body. */
+function troubleshootText(result, t) {
+  return [
+    `${t("ai.test.httpCode")}: ${result.http_code ?? t("ai.test.noResponse")}`,
+    `${t("ai.test.endpoint")}: ${result.endpoint || ""}`,
+    result.step ? `${t("ai.test.step")}: ${t(`ai.test.steps.${result.step}`)}` : null,
+    result.cid ? `cid: ${result.cid}` : null,
+    "",
+    prettyBody(result.body),
+  ]
+    .filter((line) => line !== null)
+    .join("\n");
+}
+
+/** A shell single-quoted string. */
+function shellQuote(value) {
+  return `'${String(value).replace(/'/g, "'\\''")}'`;
+}
+
+/**
+ * The request a test sent, ready to replay: a curl command, then the same as
+ * plain "METHOD URL", "Name: value" lines and the body, for Postman. The model
+ * request, or the token request when that is what failed. Static secrets are
+ * placeholders; an OIDC Bearer is in clear, with its expiry.
+ */
+function reproduceText(result, t) {
+  const tokenFailed = result.step === "token" && result.token_request;
+  const request = tokenFailed || !result.request ? result.token_request : result.request;
+  const headers = Object.entries(request.headers || {});
+  const curl = [
+    `curl -X ${request.method} ${shellQuote(request.url)}`,
+    ...headers.map(([name, value]) => `  -H ${shellQuote(`${name}: ${value}`)}`),
+    request.body ? `  --data-raw ${shellQuote(request.body)}` : null,
+  ]
+    .filter(Boolean)
+    .join(" \\\n");
+  const raw = [
+    `${request.method} ${request.url}`,
+    ...headers.map(([name, value]) => `${name}: ${value}`),
+    "",
+    prettyBody(request.body),
+  ].join("\n");
+  return [
+    tokenFailed ? `# ${t("ai.test.tokenRequest")}` : null,
+    request.bearer_expires_at
+      ? `# ${t("ai.test.bearerExpires", { date: new Date(request.bearer_expires_at).toLocaleString() })}`
+      : null,
+    curl,
+    "",
+    `# ${t("ai.test.postman")}`,
+    raw,
+  ]
+    .filter((line) => line !== null)
+    .join("\n");
 }
 
 /** Base64 to a binary string, ignoring whitespace; null when it is not base64. */

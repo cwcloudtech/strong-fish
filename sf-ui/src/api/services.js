@@ -259,6 +259,9 @@ export const ai = {
   addConnection: (payload) => body(client.post("/users/me/ai-connections", payload)),
   setConnection: (connectionId, payload) =>
     body(client.put(`/users/me/ai-connections/${connectionId}`, payload)),
+  // Test the connection: the form's unsaved values (+ the id when editing),
+  // one minimal question, nothing saved.
+  testConnection: (payload) => body(client.post("/users/me/ai-connections/test", payload)),
   clearConnection: (connectionId) => body(client.delete(`/users/me/ai-connections/${connectionId}`)),
   // Which one is first decides which subscription answers when nobody picks,
   // so the order is sent as a whole list - one way for it to be wrong rather

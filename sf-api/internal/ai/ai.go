@@ -444,7 +444,7 @@ func (c *Client) askCWCloud(ctx context.Context, connection models.AIConnection,
 	answer := strings.TrimSpace(cwcloudAnswer(parsed.Response))
 	// Empty prose is fine when the model is asking for a tool instead.
 	if answer == "" && len(calls) == 0 {
-		return Response{}, errors.New("ai: the provider returned no answer")
+		return Response{}, ErrNoAnswer
 	}
 	return Response{
 		Message:   answer,
@@ -605,7 +605,7 @@ func (c *Client) askOpenAI(ctx context.Context, connection models.AIConnection,
 		return Response{}, err
 	}
 	if len(parsed.Choices) == 0 {
-		return Response{}, errors.New("ai: the provider returned no answer")
+		return Response{}, ErrNoAnswer
 	}
 	message := parsed.Choices[0].Message
 	response := Response{
@@ -618,7 +618,7 @@ func (c *Client) askOpenAI(ctx context.Context, connection models.AIConnection,
 		})
 	}
 	if len(response.ToolCalls) == 0 && response.Message == "" {
-		return Response{}, errors.New("ai: the provider returned no answer")
+		return Response{}, ErrNoAnswer
 	}
 	return response, nil
 }
@@ -748,7 +748,7 @@ func (c *Client) askAnthropic(ctx context.Context, connection models.AIConnectio
 	}
 	response.Message = strings.TrimSpace(answer.String())
 	if len(response.ToolCalls) == 0 && response.Message == "" {
-		return Response{}, errors.New("ai: the provider returned no answer")
+		return Response{}, ErrNoAnswer
 	}
 	return response, nil
 }
@@ -886,7 +886,7 @@ func (c *Client) askGemini(ctx context.Context, connection models.AIConnection,
 	}
 	response.Message = strings.TrimSpace(answer.String())
 	if len(response.ToolCalls) == 0 && response.Message == "" {
-		return Response{}, errors.New("ai: the provider returned no answer")
+		return Response{}, ErrNoAnswer
 	}
 	return response, nil
 }
@@ -995,13 +995,40 @@ func (c *Client) call(ctx context.Context, connection models.AIConnection, path 
 		secrets = append(secrets, header.Value)
 	}
 
+	// A connection test records the request (static secrets as placeholders,
+	// an OIDC Bearer in clear) and what came back (masked).
+	var traced *TracedCall
+	trace := traceFrom(ctx)
+	if trace != nil {
+		trace.AddSecrets(secrets...)
+		names := make([]string, 0, len(connection.Headers))
+		for _, header := range connection.Headers {
+			if strings.TrimSpace(header.Name) != "" {
+				names = append(names, header.Name)
+			}
+		}
+		traced = trace.recordModel(http.MethodPost, endpoint, map[string]string{
+			"Content-Type": "application/json", "Accept": "application/json",
+		}, headers, connection.Token, names, encoded)
+	}
+
 	resp, err := c.http.Do(req)
 	if err != nil {
+		if traced != nil {
+			traced.Error = redact(err.Error(), secrets)
+		}
 		return redactedError{err: err, secrets: secrets}
 	}
 	defer resp.Body.Close()
 
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	if traced != nil {
+		traced.Status = resp.StatusCode
+		traced.Response = redact(traceResponse(raw), secrets)
+		if err != nil {
+			traced.Error = redact(err.Error(), secrets)
+		}
+	}
 	if err != nil {
 		return redactedError{err: err, secrets: secrets}
 	}

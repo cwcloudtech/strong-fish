@@ -2883,12 +2883,14 @@ a.sf-thread-who:hover strong { color: var(--sf-primary); text-decoration: underl
 }
 .sf-console > summary {
   cursor: pointer;
-  color: var(--sf-muted);
+  color: var(--sf-text-muted);
 }
 .sf-console-body {
   margin-top: 0.4rem;
   padding: 0.5rem 0.6rem;
-  background: rgba(127, 127, 127, 0.12);
+  background: var(--sf-bg-alt);
+  color: var(--sf-text);
+  border: 1px solid var(--sf-border);
   border-radius: 6px;
   overflow-x: auto;
   white-space: pre-wrap;
@@ -2907,9 +2909,65 @@ a.sf-thread-who:hover strong { color: var(--sf-primary); text-decoration: underl
   border: 1px solid rgba(127, 127, 127, 0.35);
   border-radius: 6px;
   background: transparent;
-  color: var(--sf-muted);
+  color: var(--sf-text-muted);
   cursor: pointer;
 }
 .sf-console-copy:hover {
   color: var(--sf-text, inherit);
+}
+
+/* --- AI subscription: extra headers datatable (global/ai-instruct-3) ---
+   The CWCloud external adapters' headers table, with this app's tokens so it
+   reads the same in light and dark mode. */
+.sf-headers {
+  border: 1px solid var(--sf-border);
+  border-radius: var(--sf-radius-sm);
+  background: var(--sf-surface);
+  color: var(--sf-text);
+}
+.sf-headers > summary {
+  cursor: pointer;
+  padding: 0.5rem 0.7rem;
+  font-weight: 600;
+}
+.sf-headers-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.4rem 0.7rem;
+  background: var(--sf-bg-alt);
+  border-top: 1px solid var(--sf-border);
+  border-bottom: 1px solid var(--sf-border);
+}
+.sf-headers-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.88rem;
+}
+.sf-headers-table th,
+.sf-headers-table td {
+  padding: 0.4rem 0.7rem;
+  text-align: start;
+  border-bottom: 1px solid var(--sf-border);
+  color: var(--sf-text);
+}
+.sf-headers-table th {
+  color: var(--sf-text-muted);
+  font-weight: 600;
+}
+.sf-headers-table tr:last-child td {
+  border-bottom: none;
+}
+.sf-headers-table code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  word-break: break-all;
+}
+.sf-headers-empty {
+  padding: 0.6rem 0.7rem;
+  color: var(--sf-text-muted);
+  margin: 0;
+}
+.sf-headers-actions {
+  white-space: nowrap;
+  width: 1%;
 }

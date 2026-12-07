@@ -69,6 +69,11 @@ type AIHandler struct {
 	// version is the running build, reported as the MCP server's serverInfo
 	// version (see mcp_handler.go). Blank until WithVersion is called.
 	version string
+	// notify posts the failed connection tests and saves (see
+	// ai_connection_probe.go); nil announces nothing.
+	notify Notifier
+	// finder replaces the store's lookups in the handler tests.
+	finder aiConnectionLookup
 }
 
 func NewAIHandler(connections *store.AIStore, users *store.UserStore, audit *store.AuditStore, uiBaseURL string) *AIHandler {
@@ -213,7 +218,7 @@ type aiOIDCPayload struct {
 // their own subscription.
 func (h *AIHandler) normalize(w http.ResponseWriter, r *http.Request,
 	p aiConnectionPayload) (models.AIConnection, bool) {
-	provider, err := h.connections.FindProvider(r.Context(),
+	provider, err := h.lookup().FindProvider(r.Context(),
 		strings.ToLower(strings.TrimSpace(p.Provider)))
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
@@ -376,6 +381,10 @@ func (h *AIHandler) Create(w http.ResponseWriter, r *http.Request) {
 	userID, _ := middleware.UserIDFromContext(r.Context())
 
 	var p aiConnectionPayload
+	// A refused or failed save is logged and notified (secrets masked).
+	capture := &failureCapture{ResponseWriter: w}
+	defer h.reportRefusal(capture, r, "create", &p)
+	w = capture
 	if !decodeJSON(w, r, &p) {
 		return
 	}
@@ -405,12 +414,17 @@ func (h *AIHandler) Create(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *AIHandler) Update(w http.ResponseWriter, r *http.Request) {
+	var p aiConnectionPayload
+	// A refused or failed save is logged and notified (secrets masked).
+	capture := &failureCapture{ResponseWriter: w}
+	defer h.reportRefusal(capture, r, "update", &p)
+	w = capture
+
 	owned, ok := h.ownConnection(w, r)
 	if !ok {
 		return
 	}
 
-	var p aiConnectionPayload
 	if !decodeJSON(w, r, &p) {
 		return
 	}
@@ -475,7 +489,7 @@ func (h *AIHandler) Delete(w http.ResponseWriter, r *http.Request) {
 func (h *AIHandler) ownConnection(w http.ResponseWriter, r *http.Request) (models.AIConnection, bool) {
 	userID, _ := middleware.UserIDFromContext(r.Context())
 
-	connection, err := h.connections.FindByID(r.Context(), chi.URLParam(r, "connectionId"))
+	connection, err := h.lookup().FindByID(r.Context(), chi.URLParam(r, "connectionId"))
 	if err != nil {
 		writeStoreError(w, err)
 		return models.AIConnection{}, false
