@@ -1,6 +1,8 @@
 package models
 
 import (
+	"errors"
+	"fmt"
 	"strings"
 	"time"
 )
@@ -50,6 +52,78 @@ type AIOIDCSettings struct {
 	P12Password    string `json:"-"`
 	CredentialsSet bool   `json:"credentialsSet"`
 	P12PasswordSet bool   `json:"p12PasswordSet"`
+}
+
+// AIHeader is one extra HTTP header of a connection. Value may be a secret
+// (a gateway's key), so it is write-only: never sent back, only HasValue is.
+type AIHeader struct {
+	Name     string `json:"name"`
+	Value    string `json:"-"`
+	HasValue bool   `json:"hasValue"`
+}
+
+// MaxAIHeaders is how many extra headers a connection may carry.
+const MaxAIHeaders = 20
+
+// reservedAIHeaders are the headers the API sets itself on a model call: an
+// extra header can never replace the authentication or the content type.
+var reservedAIHeaders = map[string]bool{
+	"authorization":     true,
+	"x-api-key":         true,
+	"x-goog-api-key":    true,
+	"anthropic-version": true,
+	"content-type":      true,
+	"accept":            true,
+	"x-auth-token":      true,
+}
+
+// ErrInvalidAIHeaders is a list of extra headers that cannot be sent.
+var ErrInvalidAIHeaders = errors.New("invalid headers")
+
+// isHeaderToken reports whether name is an RFC 7230 token (a field name).
+func isHeaderToken(name string) bool {
+	if name == "" {
+		return false
+	}
+	for _, r := range name {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9':
+		case strings.ContainsRune("!#$%&'*+-.^_`|~", r):
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// ValidateAIHeaders refuses extra headers that cannot or must not be sent:
+// too many, an empty or invalid name, a duplicate (case-insensitive), a header
+// the API sets itself, or a value carrying a line break. The error names the
+// header, never its value.
+func ValidateAIHeaders(headers []AIHeader) error {
+	if len(headers) > MaxAIHeaders {
+		return fmt.Errorf("%w: at most %d headers", ErrInvalidAIHeaders, MaxAIHeaders)
+	}
+	seen := map[string]bool{}
+	for _, header := range headers {
+		name := header.Name
+		if !isHeaderToken(name) {
+			return fmt.Errorf("%w: %q is not a valid header name", ErrInvalidAIHeaders, name)
+		}
+		lower := strings.ToLower(name)
+		if reservedAIHeaders[lower] {
+			return fmt.Errorf("%w: %s is set by the application and cannot be overridden",
+				ErrInvalidAIHeaders, name)
+		}
+		if seen[lower] {
+			return fmt.Errorf("%w: %s is listed twice", ErrInvalidAIHeaders, name)
+		}
+		seen[lower] = true
+		if strings.ContainsAny(header.Value, "\r\n") {
+			return fmt.Errorf("%w: the value of %s contains a line break", ErrInvalidAIHeaders, name)
+		}
+	}
+	return nil
 }
 
 // IsValidAIStandard reports whether standard is an API a gateway may speak.
@@ -139,6 +213,11 @@ type AIConnection struct {
 	// OIDC is set on litellm-oidc-pkjwt connections, which authenticate
 	// with these settings instead of Token.
 	OIDC *AIOIDCSettings `json:"oidc,omitempty"`
+	// Headers are extra HTTP headers sent with every call to the model API of
+	// this connection (a gateway's own key, a tenant or tracing header). Their
+	// values are write-only like the token: only the names and HasValue
+	// leave the API.
+	Headers []AIHeader `json:"headers,omitempty"`
 	// Role is the caller's own role, filled in by the queries that read a
 	// connection for somebody.
 	Role      string    `json:"role,omitempty"`
@@ -164,6 +243,9 @@ func (c AIConnection) Configured() bool {
 // keeping only the flags saying which are stored.
 func (c *AIConnection) StripSecrets() {
 	c.Token = ""
+	for i := range c.Headers {
+		c.Headers[i].Value = ""
+	}
 	if c.OIDC != nil {
 		c.OIDC.Credentials = ""
 		c.OIDC.P12Password = ""

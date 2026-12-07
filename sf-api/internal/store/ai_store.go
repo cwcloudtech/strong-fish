@@ -40,6 +40,26 @@ type aiConnectionData struct {
 	OIDC            *aiOIDCData `json:"oidc,omitempty"`
 	OIDCCredentials string      `json:"oidcCredentials,omitempty"`
 	OIDCP12Password string      `json:"oidcP12Password,omitempty"`
+	// Headers are the extra HTTP headers sent to the model API, values
+	// included (they are secrets, like the token, and never leave the API).
+	Headers []aiHeaderData `json:"headers,omitempty"`
+}
+
+type aiHeaderData struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
+}
+
+// headersData is the stored form of a connection's extra headers.
+func headersData(headers []models.AIHeader) []aiHeaderData {
+	if len(headers) == 0 {
+		return nil
+	}
+	stored := make([]aiHeaderData, 0, len(headers))
+	for _, header := range headers {
+		stored = append(stored, aiHeaderData{Name: header.Name, Value: header.Value})
+	}
+	return stored
 }
 
 type aiOIDCData struct {
@@ -95,6 +115,11 @@ func scanAIConnection(row pgx.Row, withRole, withOwner, withFormat bool) (models
 	connection.MaxTokens = data.MaxTokens
 	connection.Token = data.Token
 	connection.HasToken = strings.TrimSpace(data.Token) != ""
+	for _, header := range data.Headers {
+		connection.Headers = append(connection.Headers, models.AIHeader{
+			Name: header.Name, Value: header.Value, HasValue: header.Value != "",
+		})
+	}
 	if data.OIDC != nil {
 		connection.OIDC = &models.AIOIDCSettings{
 			Standard: data.OIDC.Standard, TokenURL: data.OIDC.TokenURL,
@@ -269,7 +294,8 @@ func (s *AIStore) Create(ctx context.Context, ownerID string, connection models.
 		Name: connection.Name, Provider: connection.Provider,
 		BaseURL: connection.BaseURL, Model: connection.Model,
 		MaxTokens: connection.MaxTokens, Token: connection.Token,
-		OIDC: oidcData(connection.OIDC),
+		OIDC:    oidcData(connection.OIDC),
+		Headers: headersData(connection.Headers),
 	}
 	if connection.OIDC != nil {
 		stored.OIDCCredentials = connection.OIDC.Credentials
@@ -293,13 +319,17 @@ func (s *AIStore) Create(ctx context.Context, ownerID string, connection models.
 // allowed to read, so it submits an empty field whenever the member did not
 // retype one - and taking that literally would wipe the key every time
 // somebody renamed their connection. The OIDC credentials and P12 password
-// are kept the same way.
+// are kept the same way. The extra headers are replaced as a whole: the
+// handler has already filled in the values the form left blank.
 func (s *AIStore) Update(ctx context.Context, id string, connection models.AIConnection) (models.AIConnection, error) {
 	data, err := json.Marshal(aiConnectionData{
 		Name: connection.Name, Provider: connection.Provider,
 		BaseURL: connection.BaseURL, Model: connection.Model,
 		MaxTokens: connection.MaxTokens,
 		OIDC:      oidcData(connection.OIDC),
+		// The whole list, values resolved by the handler (a blank value in
+		// the form keeps the stored one): it replaces the stored list.
+		Headers: headersData(connection.Headers),
 	})
 	if err != nil {
 		return models.AIConnection{}, err
@@ -313,9 +343,9 @@ func (s *AIStore) Update(ctx context.Context, id string, connection models.AICon
 	}
 	return scanAIConnection(s.pool.QueryRow(ctx, `
 		UPDATE ai_connections
-		SET data = ((CASE WHEN $2::jsonb ? 'oidc' THEN c.data
-		                  ELSE c.data - 'oidc' - 'oidcCredentials' - 'oidcP12Password' END)
-		            || $2::jsonb) ||
+		SET data = (((CASE WHEN $2::jsonb ? 'oidc' THEN c.data
+		                   ELSE c.data - 'oidc' - 'oidcCredentials' - 'oidcP12Password' END)
+		             - 'headers') || $2::jsonb) ||
 		           CASE WHEN $3 = '' THEN '{}'::jsonb
 		                ELSE jsonb_build_object('token', $3::text) END ||
 		           CASE WHEN $4 = '' THEN '{}'::jsonb

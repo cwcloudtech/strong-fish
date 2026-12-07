@@ -968,30 +968,76 @@ func (c *Client) call(ctx context.Context, connection models.AIConnection, path 
 	if err != nil {
 		return err
 	}
+	// The connection's extra headers first, so the ones this API sets - the
+	// content type and the authentication - always win (a reserved name is
+	// refused on save anyway).
+	for _, header := range connection.Headers {
+		if strings.TrimSpace(header.Name) != "" {
+			req.Header.Set(header.Name, header.Value)
+		}
+	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json")
 	for name, value := range headers {
 		req.Header.Set(name, value)
 	}
 
+	// Every secret this call carries, masked out of whatever error goes back
+	// to the logs and the troubleshoot console.
+	secrets := make([]string, 0, len(headers)+len(connection.Headers)+1)
+	secrets = append(secrets, connection.Token)
+	for name, value := range headers {
+		if !strings.EqualFold(name, "anthropic-version") {
+			secrets = append(secrets, strings.TrimPrefix(value, "Bearer "))
+		}
+	}
+	for _, header := range connection.Headers {
+		secrets = append(secrets, header.Value)
+	}
+
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return err
+		return redactedError{err: err, secrets: secrets}
 	}
 	defer resp.Body.Close()
 
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 	if err != nil {
-		return err
+		return redactedError{err: err, secrets: secrets}
 	}
 	if resp.StatusCode >= 300 {
 		// The provider's own words, trimmed. A key with no credit and a model
 		// that does not exist are different problems with the same status,
 		// and only the body says which.
-		return ErrRefused{Status: resp.StatusCode, Detail: snippet(raw)}
+		return ErrRefused{Status: resp.StatusCode, Detail: redact(snippet(raw), secrets)}
 	}
 	return json.Unmarshal(raw, out)
 }
+
+// minRedacted is the shortest secret worth masking: a one or two character
+// value would mask every occurrence of that letter in an error.
+const minRedacted = 4
+
+// redact masks every secret found in text.
+func redact(text string, secrets []string) string {
+	for _, secret := range secrets {
+		secret = strings.TrimSpace(secret)
+		if len(secret) >= minRedacted {
+			text = strings.ReplaceAll(text, secret, "***")
+		}
+	}
+	return text
+}
+
+// redactedError is a transport error with the call's secrets masked out of
+// its message, still unwrapping to the original (a timeout stays a timeout).
+type redactedError struct {
+	err     error
+	secrets []string
+}
+
+func (e redactedError) Error() string { return redact(e.err.Error(), e.secrets) }
+func (e redactedError) Unwrap() error { return e.err }
 
 // snippet is as much of a refusal as belongs in a log line or an error.
 func snippet(body []byte) string {

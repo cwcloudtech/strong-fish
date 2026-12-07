@@ -94,6 +94,7 @@ const (
 	CodeInvalidAIBaseURL  = "errors.invalidAiBaseUrl"
 	CodeAIKeyRequired     = "errors.aiKeyRequired"
 	CodeInvalidAIOIDC     = "errors.invalidAiOidc"
+	CodeInvalidAIHeaders  = "errors.invalidAiHeaders"
 	CodeInvalidAIRole     = "errors.invalidAiRole"
 	CodeAINotConfigured   = "errors.aiNotConfigured"
 	CodeAIRefused         = "errors.aiRefused"

@@ -828,6 +828,7 @@ const en = {
     invalidAiBaseUrl: "The address must be an http or https URL.",
     aiKeyRequired: "An API key is required.",
     invalidAiOidc: "Invalid OIDC settings: {{message}}",
+    invalidAiHeaders: "Invalid headers: {{message}}",
     invalidAiRole: "This member cannot be given that access.",
     sessionIncomplete: "Finish the session before asking for a reading of it.",
     conversationTitleRequired: "Please give this conversation a title.",
@@ -1065,6 +1066,15 @@ const en = {
     tokenSet: "A key is already saved",
     tokenHelp: "The key from your provider. It is kept on the server and never sent back to the browser.",
     tokenKeep: "Leave this empty to keep the key already saved.",
+    headers: {
+      title: "Extra headers (optional)",
+      help: "Sent with every request to the model API, e.g. a gateway's own key or a tenant header. Authorization, x-api-key, x-goog-api-key, anthropic-version, Content-Type, Accept and X-Auth-Token are set by the application and cannot be overridden.",
+      name: "Name",
+      value: "Value",
+      valueSet: "A value is already saved",
+      add: "Add a header",
+      remove: "Remove this header",
+    },
     oidc: {
       standard: "API standard",
       standardHelp: "The API the gateway speaks: OpenAI (chat completions) or Anthropic (messages).",

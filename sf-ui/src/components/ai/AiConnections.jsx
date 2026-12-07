@@ -271,6 +271,14 @@ function AiConnectionForm({ connection, providers, busy, onCancel, onSubmit }) {
     keyId: connection?.oidc?.keyId || "",
     p12Password: "",
     scopes: connection?.oidc?.scopes || "",
+    // Optional extra HTTP headers, every provider. Values are write-only like
+    // the token: an existing row comes back with its name only, and a blank
+    // value keeps the stored one.
+    headers: (connection?.headers || []).map((header) => ({
+      name: header.name,
+      value: "",
+      hasValue: Boolean(header.hasValue),
+    })),
   });
 
   // Everything the form shows about a provider - its address, its models, what
@@ -330,8 +338,31 @@ function AiConnectionForm({ connection, providers, busy, onCancel, onSubmit }) {
             },
           }
         : {}),
+      // Always sent, so removing the last row clears them; rows left
+      // entirely blank are dropped rather than refused.
+      headers: form.headers
+        .filter((header) => header.name.trim() || header.value.trim())
+        .map((header) => ({ name: header.name.trim(), value: header.value })),
     });
   };
+
+  const setHeader = (index, field) => (event) =>
+    setForm((current) => ({
+      ...current,
+      headers: current.headers.map((header, i) =>
+        i === index ? { ...header, [field]: event.target.value } : header
+      ),
+    }));
+  const addHeader = () =>
+    setForm((current) => ({
+      ...current,
+      headers: [...current.headers, { name: "", value: "", hasValue: false }],
+    }));
+  const removeHeader = (index) =>
+    setForm((current) => ({
+      ...current,
+      headers: current.headers.filter((_, i) => i !== index),
+    }));
 
   return (
     <form className="sf-card" style={{ marginTop: "0.8rem" }} onSubmit={submit}>
@@ -494,6 +525,49 @@ function AiConnectionForm({ connection, providers, busy, onCancel, onSubmit }) {
         </p>
       </div>
       )}
+
+      {/* Extra headers: optional and rarely needed (a gateway's own key, a
+          tenant header), so collapsed unless the connection already has some. */}
+      <details className="sf-field" open={form.headers.length > 0}>
+        <summary className="sf-label" style={{ cursor: "pointer" }}>{t("ai.headers.title")}</summary>
+        <p className="sf-muted" style={{ fontSize: "0.8rem" }}>{t("ai.headers.help")}</p>
+        {form.headers.map((header, index) => (
+          <div key={index} className="sf-row" style={{ gap: "0.5rem", alignItems: "center", marginBottom: "0.4rem" }}>
+            <input
+              className="sf-input"
+              style={{ flex: 1, minWidth: 140 }}
+              value={header.name}
+              onChange={setHeader(index, "name")}
+              placeholder={t("ai.headers.name")}
+              aria-label={t("ai.headers.name")}
+              autoComplete="off"
+              spellCheck={false}
+            />
+            <input
+              className="sf-input"
+              style={{ flex: 2, minWidth: 180 }}
+              type="password"
+              autoComplete="off"
+              value={header.value}
+              onChange={setHeader(index, "value")}
+              placeholder={header.hasValue ? t("ai.headers.valueSet") : t("ai.headers.value")}
+              aria-label={t("ai.headers.value")}
+            />
+            <button
+              type="button"
+              className="sf-button-ghost"
+              onClick={() => removeHeader(index)}
+              aria-label={t("ai.headers.remove")}
+              title={t("ai.headers.remove")}
+            >
+              <FiTrash2 />
+            </button>
+          </div>
+        ))}
+        <button type="button" className="sf-button-ghost" onClick={addHeader}>
+          <FiPlus /> {t("ai.headers.add")}
+        </button>
+      </details>
 
       <div className="sf-row" style={{ gap: "0.5rem" }}>
         <button className="sf-button" type="submit" disabled={busy}>

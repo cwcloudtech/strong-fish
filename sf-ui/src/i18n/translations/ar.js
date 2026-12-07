@@ -836,6 +836,7 @@ const ar = {
     invalidAiBaseUrl: "يجب أن يكون العنوان رابط http أو https.",
     aiKeyRequired: "مفتاح API مطلوب.",
     invalidAiOidc: "إعدادات OIDC غير صالحة: {{message}}",
+    invalidAiHeaders: "ترويسات غير صالحة: {{message}}",
     invalidAiRole: "لا يمكن منح هذا العضو هذا الوصول.",
     sessionIncomplete: "أكمل الحصة قبل طلب تحليلها.",
     conversationTitleRequired: "أعطِ هذه المحادثة عنواناً.",
@@ -1073,6 +1074,15 @@ const ar = {
     tokenSet: "هناك مفتاح محفوظ بالفعل",
     tokenHelp: "مفتاح المزوّد. يُحفظ على الخادم ولا يُرسل إلى المتصفح أبداً.",
     tokenKeep: "اتركه فارغاً للاحتفاظ بالمفتاح المحفوظ.",
+    headers: {
+      title: "ترويسات إضافية (اختياري)",
+      help: "تُرسل مع كل طلب إلى واجهة النموذج، مثل مفتاح البوابة الخاص أو ترويسة المستأجر. يضبط التطبيق Authorization وx-api-key وx-goog-api-key وanthropic-version وContent-Type وAccept وX-Auth-Token ولا يمكن استبدالها.",
+      name: "الاسم",
+      value: "القيمة",
+      valueSet: "توجد قيمة محفوظة بالفعل",
+      add: "إضافة ترويسة",
+      remove: "حذف هذه الترويسة",
+    },
     oidc: {
       standard: "معيار الواجهة البرمجية",
       standardHelp: "الواجهة التي تتحدث بها البوابة: OpenAI (chat completions) أو Anthropic (messages).",

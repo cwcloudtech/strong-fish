@@ -839,6 +839,7 @@ const fr = {
     invalidAiBaseUrl: "L'adresse doit être une URL http ou https.",
     aiKeyRequired: "Une clé d'API est nécessaire.",
     invalidAiOidc: "Paramètres OIDC invalides : {{message}}",
+    invalidAiHeaders: "En-têtes invalides : {{message}}",
     invalidAiRole: "Ce membre ne peut pas recevoir cet accès.",
     sessionIncomplete: "Termine la séance avant de demander une analyse.",
     conversationTitleRequired: "Donne un titre à cette conversation.",
@@ -1078,6 +1079,15 @@ const fr = {
     tokenSet: "Une clé est déjà enregistrée",
     tokenHelp: "La clé de ton fournisseur. Elle reste sur le serveur et n'est jamais renvoyée au navigateur.",
     tokenKeep: "Laisse vide pour conserver la clé déjà enregistrée.",
+    headers: {
+      title: "En-têtes supplémentaires (facultatif)",
+      help: "Envoyés avec chaque requête à l'API du modèle, par exemple la clé propre d'une passerelle ou un en-tête de tenant. Authorization, x-api-key, x-goog-api-key, anthropic-version, Content-Type, Accept et X-Auth-Token sont fixés par l'application et ne peuvent pas être remplacés.",
+      name: "Nom",
+      value: "Valeur",
+      valueSet: "Une valeur est déjà enregistrée",
+      add: "Ajouter un en-tête",
+      remove: "Supprimer cet en-tête",
+    },
     oidc: {
       standard: "Standard d'API",
       standardHelp: "L'API exposée par la passerelle : OpenAI (chat completions) ou Anthropic (messages).",

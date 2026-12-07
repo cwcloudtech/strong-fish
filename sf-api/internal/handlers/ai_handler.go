@@ -141,6 +141,51 @@ type aiConnectionPayload struct {
 	Token     string `json:"token"`
 	// OIDC is read for a litellm-oidc-pkjwt provider only.
 	OIDC *aiOIDCPayload `json:"oidc"`
+	// Headers are the optional extra HTTP headers sent to the model API.
+	// Absent keeps the stored list on an update (a client that does not know
+	// about them must not wipe them); present replaces it, a blank value
+	// keeping the stored value of the header with the same name.
+	Headers *[]aiHeaderPayload `json:"headers"`
+}
+
+// aiHeaderPayload is one extra header of the form. The value is write-only.
+type aiHeaderPayload struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
+}
+
+// resolveHeaders turns the form's headers into the list to store, filling in
+// the values left blank from stored, and refuses a list that cannot be sent
+// (400 errors.invalidAiHeaders, the reason naming the header, never a value).
+func resolveHeaders(w http.ResponseWriter, sent *[]aiHeaderPayload,
+	stored []models.AIHeader) ([]models.AIHeader, bool) {
+	if sent == nil {
+		return stored, true
+	}
+	headers := make([]models.AIHeader, 0, len(*sent))
+	for _, header := range *sent {
+		name := strings.TrimSpace(header.Name)
+		value := strings.TrimSpace(header.Value)
+		if value == "" {
+			for _, existing := range stored {
+				if strings.EqualFold(existing.Name, name) {
+					value = existing.Value
+					break
+				}
+			}
+		}
+		if name != "" && value == "" {
+			writeError(w, http.StatusBadRequest, "The value of "+name+" is required", CodeInvalidAIHeaders)
+			return nil, false
+		}
+		headers = append(headers, models.AIHeader{Name: name, Value: value, HasValue: value != ""})
+	}
+	if err := models.ValidateAIHeaders(headers); err != nil {
+		writeError(w, http.StatusBadRequest,
+			strings.TrimPrefix(err.Error(), models.ErrInvalidAIHeaders.Error()+": "), CodeInvalidAIHeaders)
+		return nil, false
+	}
+	return headers, true
 }
 
 // aiOIDCPayload is the OIDC part of the form. Credentials and p12Password
@@ -346,6 +391,9 @@ func (h *AIHandler) Create(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "A key is required", CodeAIKeyRequired)
 		return
 	}
+	if connection.Headers, ok = resolveHeaders(w, p.Headers, nil); !ok {
+		return
+	}
 
 	created, err := h.connections.Create(r.Context(), userID, connection)
 	if err != nil {
@@ -371,6 +419,9 @@ func (h *AIHandler) Update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !checkOIDC(w, connection, owned.OIDC) {
+		return
+	}
+	if connection.Headers, ok = resolveHeaders(w, p.Headers, owned.Headers); !ok {
 		return
 	}
 
