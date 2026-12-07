@@ -1066,8 +1066,13 @@ const en = {
     tokenSet: "A key is already saved",
     tokenHelp: "The key from your provider. It is kept on the server and never sent back to the browser.",
     tokenKeep: "Leave this empty to keep the key already saved.",
+    advanced: "Advanced configuration",
     headers: {
       title: "Extra headers (optional)",
+      button: "Headers ({{count}})",
+      ok: "OK",
+      valueKeep: "Leave blank to keep",
+      none: "No extra header.",
       help: "Sent with every request to the model API, e.g. a gateway's own key or a tenant header. Authorization, x-api-key, x-goog-api-key, anthropic-version, Content-Type, Accept and X-Auth-Token are set by the application and cannot be overridden.",
       name: "Name",
       value: "Value",

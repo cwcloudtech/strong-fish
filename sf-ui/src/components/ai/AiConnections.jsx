@@ -12,6 +12,7 @@ import {
 } from "react-icons/fi";
 
 import AutocompleteInput from "../common/AutocompleteInput";
+import Modal from "../common/Modal";
 import MultiSelect from "../common/MultiSelect";
 import Select from "../common/Select";
 import toastOptions from "../../utils/toastOptions";
@@ -94,9 +95,12 @@ export default function AiConnections() {
       setEditing(null);
     } catch (err) {
       toastError(err);
+      // Handed back so a form can point at the field the error is about.
+      return err;
     } finally {
       setBusy(false);
     }
+    return null;
   };
 
   return (
@@ -289,6 +293,25 @@ function AiConnectionForm({ connection, providers, busy, onCancel, onSubmit }) {
   const oidc = defaults?.format === OIDC_FORMAT;
   const detected = detectOidcCredentials(form.credentials);
 
+  // The headers modal, and the OIDC "Advanced configuration" panel: collapsed
+  // unless the connection already has one of its optional values set, so a
+  // stored value is never hidden by surprise.
+  const [headersOpen, setHeadersOpen] = useState(false);
+  const [advancedOpen, setAdvancedOpen] = useState(() => {
+    const settings = connection?.oidc;
+    const customTokens = connection?.maxTokens && connection.maxTokens !== DEFAULT_MAX_TOKENS;
+    return Boolean(
+      settings &&
+        ((settings.standard && settings.standard !== "openai") ||
+          settings.tokenUrl ||
+          settings.clientId ||
+          settings.keyId ||
+          settings.p12PasswordSet ||
+          settings.scopes ||
+          customTokens)
+    );
+  });
+
   const set = (field) => (event) =>
     setForm((current) => ({ ...current, [field]: event.target.value }));
 
@@ -314,9 +337,9 @@ function AiConnectionForm({ connection, providers, busy, onCancel, onSubmit }) {
   const model = form.model.trim() || defaults?.defaultModel || "";
   const suggestedName = `${model || form.provider}-${suffix}`;
 
-  const submit = (event) => {
+  const submit = async (event) => {
     event.preventDefault();
-    onSubmit({
+    const error = await onSubmit({
       name: form.name.trim() || suggestedName,
       provider: form.provider,
       baseUrl: form.baseUrl.trim() || defaults?.defaultUrl || "",
@@ -344,25 +367,27 @@ function AiConnectionForm({ connection, providers, busy, onCancel, onSubmit }) {
         .filter((header) => header.name.trim() || header.value.trim())
         .map((header) => ({ name: header.name.trim(), value: header.value })),
     });
+    // A refusal about the OIDC settings is about a field of the advanced
+    // panel: open it so the member sees what to fix.
+    if (oidc && error?.response?.data?.i18n_code === OIDC_ERROR_CODE) setAdvancedOpen(true);
   };
 
-  const setHeader = (index, field) => (event) =>
-    setForm((current) => ({
-      ...current,
-      headers: current.headers.map((header, i) =>
-        i === index ? { ...header, [field]: event.target.value } : header
-      ),
-    }));
-  const addHeader = () =>
-    setForm((current) => ({
-      ...current,
-      headers: [...current.headers, { name: "", value: "", hasValue: false }],
-    }));
-  const removeHeader = (index) =>
-    setForm((current) => ({
-      ...current,
-      headers: current.headers.filter((_, i) => i !== index),
-    }));
+  const maxTokensField = (
+    <div className="sf-field" style={{ flex: 1, minWidth: 180 }}>
+      <label className="sf-label">{t("ai.maxTokens")}</label>
+      <input
+        className="sf-input"
+        type="number"
+        inputMode="numeric"
+        min="1"
+        step="256"
+        value={form.maxTokens}
+        onChange={set("maxTokens")}
+        placeholder={String(DEFAULT_MAX_TOKENS)}
+      />
+      <p className="sf-muted" style={{ fontSize: "0.8rem" }}>{t("ai.maxTokensHelp")}</p>
+    </div>
+  );
 
   return (
     <form className="sf-card" style={{ marginTop: "0.8rem" }} onSubmit={submit}>
@@ -413,49 +438,11 @@ function AiConnectionForm({ connection, providers, busy, onCancel, onSubmit }) {
           />
           <p className="sf-muted" style={{ fontSize: "0.8rem" }}>{t("ai.modelHelp")}</p>
         </div>
-        <div className="sf-field" style={{ flex: 1, minWidth: 180 }}>
-          <label className="sf-label">{t("ai.maxTokens")}</label>
-          <input
-            className="sf-input"
-            type="number"
-            inputMode="numeric"
-            min="1"
-            step="256"
-            value={form.maxTokens}
-            onChange={set("maxTokens")}
-            placeholder="4096"
-          />
-          <p className="sf-muted" style={{ fontSize: "0.8rem" }}>{t("ai.maxTokensHelp")}</p>
-        </div>
+        {oidc ? null : maxTokensField}
       </div>
 
       {oidc ? (
         <>
-          <div className="sf-row" style={{ gap: "0.6rem", flexWrap: "wrap" }}>
-            <div className="sf-field" style={{ flex: 1, minWidth: 180 }}>
-              <label className="sf-label">{t("ai.oidc.standard")}</label>
-              <Select
-                options={[
-                  { value: "openai", label: "OpenAI" },
-                  { value: "anthropic", label: "Anthropic" },
-                ]}
-                value={form.standard}
-                onChange={(standard) => setForm((current) => ({ ...current, standard }))}
-              />
-              <p className="sf-muted" style={{ fontSize: "0.8rem" }}>{t("ai.oidc.standardHelp")}</p>
-            </div>
-            <div className="sf-field" style={{ flex: 2, minWidth: 220 }}>
-              <label className="sf-label">{t("ai.oidc.tokenUrl")}</label>
-              <input
-                className="sf-input"
-                value={form.tokenUrl}
-                onChange={set("tokenUrl")}
-                placeholder="https://"
-              />
-              <p className="sf-muted" style={{ fontSize: "0.8rem" }}>{t("ai.oidc.tokenUrlHelp")}</p>
-            </div>
-          </div>
-
           <div className="sf-field">
             <label className="sf-label">{t("ai.oidc.credentials")}</label>
             <textarea
@@ -479,34 +466,71 @@ function AiConnectionForm({ connection, providers, busy, onCancel, onSubmit }) {
             </p>
           </div>
 
-          <div className="sf-row" style={{ gap: "0.6rem", flexWrap: "wrap" }}>
-            <div className="sf-field" style={{ flex: 1, minWidth: 180 }}>
-              <label className="sf-label">{t("ai.oidc.clientId")}</label>
-              <input className="sf-input" value={form.clientId} onChange={set("clientId")} />
+          {/* Everything optional about the gateway: the credentials JSON
+              usually carries the client ID, key ID, password and scopes. */}
+          <details
+            className="sf-field"
+            open={advancedOpen}
+            onToggle={(event) => setAdvancedOpen(event.currentTarget.open)}
+          >
+            <summary className="sf-label" style={{ cursor: "pointer" }}>{t("ai.advanced")}</summary>
+            <div className="sf-row" style={{ gap: "0.6rem", flexWrap: "wrap" }}>
+              <div className="sf-field" style={{ flex: 1, minWidth: 180 }}>
+                <label className="sf-label">{t("ai.oidc.standard")}</label>
+                <Select
+                  options={[
+                    { value: "openai", label: "OpenAI" },
+                    { value: "anthropic", label: "Anthropic" },
+                  ]}
+                  value={form.standard}
+                  onChange={(standard) => setForm((current) => ({ ...current, standard }))}
+                />
+                <p className="sf-muted" style={{ fontSize: "0.8rem" }}>{t("ai.oidc.standardHelp")}</p>
+              </div>
+              <div className="sf-field" style={{ flex: 2, minWidth: 220 }}>
+                <label className="sf-label">{t("ai.oidc.tokenUrl")}</label>
+                <input
+                  className="sf-input"
+                  value={form.tokenUrl}
+                  onChange={set("tokenUrl")}
+                  placeholder="https://"
+                />
+                <p className="sf-muted" style={{ fontSize: "0.8rem" }}>{t("ai.oidc.tokenUrlHelp")}</p>
+              </div>
             </div>
-            <div className="sf-field" style={{ flex: 1, minWidth: 180 }}>
-              <label className="sf-label">{t("ai.oidc.keyId")}</label>
-              <input className="sf-input" value={form.keyId} onChange={set("keyId")} />
-            </div>
-            <div className="sf-field" style={{ flex: 1, minWidth: 180 }}>
-              <label className="sf-label">{t("ai.oidc.p12Password")}</label>
-              <input
-                className="sf-input"
-                type="password"
-                autoComplete="off"
-                value={form.p12Password}
-                onChange={set("p12Password")}
-                placeholder={connection?.oidc?.p12PasswordSet ? t("ai.tokenSet") : ""}
-              />
-            </div>
-          </div>
-          <p className="sf-muted" style={{ fontSize: "0.8rem", marginTop: 0 }}>{t("ai.oidc.idsHelp")}</p>
 
-          <div className="sf-field">
-            <label className="sf-label">{t("ai.oidc.scopes")}</label>
-            <input className="sf-input" value={form.scopes} onChange={set("scopes")} />
-            <p className="sf-muted" style={{ fontSize: "0.8rem" }}>{t("ai.oidc.scopesHelp")}</p>
-          </div>
+            <div className="sf-row" style={{ gap: "0.6rem", flexWrap: "wrap" }}>
+              <div className="sf-field" style={{ flex: 1, minWidth: 180 }}>
+                <label className="sf-label">{t("ai.oidc.clientId")}</label>
+                <input className="sf-input" value={form.clientId} onChange={set("clientId")} />
+              </div>
+              <div className="sf-field" style={{ flex: 1, minWidth: 180 }}>
+                <label className="sf-label">{t("ai.oidc.keyId")}</label>
+                <input className="sf-input" value={form.keyId} onChange={set("keyId")} />
+              </div>
+              <div className="sf-field" style={{ flex: 1, minWidth: 180 }}>
+                <label className="sf-label">{t("ai.oidc.p12Password")}</label>
+                <input
+                  className="sf-input"
+                  type="password"
+                  autoComplete="off"
+                  value={form.p12Password}
+                  onChange={set("p12Password")}
+                  placeholder={connection?.oidc?.p12PasswordSet ? t("ai.tokenSet") : ""}
+                />
+              </div>
+            </div>
+            <p className="sf-muted" style={{ fontSize: "0.8rem", marginTop: 0 }}>{t("ai.oidc.idsHelp")}</p>
+
+            <div className="sf-field">
+              <label className="sf-label">{t("ai.oidc.scopes")}</label>
+              <input className="sf-input" value={form.scopes} onChange={set("scopes")} />
+              <p className="sf-muted" style={{ fontSize: "0.8rem" }}>{t("ai.oidc.scopesHelp")}</p>
+            </div>
+            <div className="sf-row" style={{ gap: "0.6rem", flexWrap: "wrap" }}>
+              {maxTokensField}
+            </div>
+          </details>
         </>
       ) : (
       <div className="sf-field">
@@ -525,48 +549,23 @@ function AiConnectionForm({ connection, providers, busy, onCancel, onSubmit }) {
       </div>
       )}
 
-      {/* Extra headers: optional and rarely needed (a gateway's own key, a
-          tenant header), so collapsed unless the connection already has some. */}
-      <details className="sf-field" open={form.headers.length > 0}>
-        <summary className="sf-label" style={{ cursor: "pointer" }}>{t("ai.headers.title")}</summary>
-        <p className="sf-muted" style={{ fontSize: "0.8rem" }}>{t("ai.headers.help")}</p>
-        {form.headers.map((header, index) => (
-          <div key={index} className="sf-row" style={{ gap: "0.5rem", alignItems: "center", marginBottom: "0.4rem" }}>
-            <input
-              className="sf-input"
-              style={{ flex: 1, minWidth: 140 }}
-              value={header.name}
-              onChange={setHeader(index, "name")}
-              placeholder={t("ai.headers.name")}
-              aria-label={t("ai.headers.name")}
-              autoComplete="off"
-              spellCheck={false}
-            />
-            <input
-              className="sf-input"
-              style={{ flex: 2, minWidth: 180 }}
-              type="password"
-              autoComplete="off"
-              value={header.value}
-              onChange={setHeader(index, "value")}
-              placeholder={header.hasValue ? t("ai.headers.valueSet") : t("ai.headers.value")}
-              aria-label={t("ai.headers.value")}
-            />
-            <button
-              type="button"
-              className="sf-button-ghost"
-              onClick={() => removeHeader(index)}
-              aria-label={t("ai.headers.remove")}
-              title={t("ai.headers.remove")}
-            >
-              <FiTrash2 />
-            </button>
-          </div>
-        ))}
-        <button type="button" className="sf-button-ghost" onClick={addHeader}>
-          <FiPlus /> {t("ai.headers.add")}
+      {/* Extra headers, every provider: edited in a modal, saved with the
+          subscription. */}
+      <div className="sf-field">
+        <button type="button" className="sf-button-ghost" onClick={() => setHeadersOpen(true)}>
+          {t("ai.headers.button", { count: form.headers.length })}
         </button>
-      </details>
+      </div>
+      {headersOpen ? (
+        <AiHeadersModal
+          headers={form.headers}
+          onApply={(headers) => {
+            setForm((current) => ({ ...current, headers }));
+            setHeadersOpen(false);
+          }}
+          onClose={() => setHeadersOpen(false)}
+        />
+      ) : null}
 
       <div className="sf-row" style={{ gap: "0.5rem" }}>
         <button className="sf-button" type="submit" disabled={busy}>
@@ -582,6 +581,110 @@ function AiConnectionForm({ connection, providers, busy, onCancel, onSubmit }) {
 
 /** The catalogue format of the OIDC (private_key_jwt) gateway provider. */
 const OIDC_FORMAT = "litellm-oidc-pkjwt";
+
+/** The API's refusal of a connection's OIDC settings. */
+const OIDC_ERROR_CODE = "errors.invalidAiOidc";
+
+/** What the API gives a subscription that names no answer-length ceiling. */
+const DEFAULT_MAX_TOKENS = 4096;
+
+/** How many extra headers a subscription may carry (the API's limit too). */
+const MAX_HEADERS = 20;
+
+/**
+ * The extra headers of a subscription, edited on a copy: OK hands the rows
+ * back to the form (saved with the subscription), Cancel drops the changes.
+ * Values are write-only: a stored one shows as "leave blank to keep".
+ */
+function AiHeadersModal({ headers, onApply, onClose }) {
+  const { t } = useI18n();
+  const [rows, setRows] = useState(() => headers.map((header) => ({ ...header })));
+
+  const setRow = (index, field) => (event) =>
+    setRows((current) =>
+      current.map((row, i) => (i === index ? { ...row, [field]: event.target.value } : row))
+    );
+
+  return (
+    <Modal
+      title={t("ai.headers.title")}
+      onClose={onClose}
+      wide
+      actions={
+        <>
+          <button type="button" className="sf-button sf-button-secondary" onClick={onClose}>
+            {t("common.cancel")}
+          </button>
+          <button type="button" className="sf-button" onClick={() => onApply(rows)}>
+            {t("ai.headers.ok")}
+          </button>
+        </>
+      }
+    >
+      <p className="sf-muted" style={{ fontSize: "0.8rem", marginTop: 0 }}>{t("ai.headers.help")}</p>
+      {rows.length ? (
+        <table style={{ width: "100%", borderCollapse: "collapse" }}>
+          <thead>
+            <tr>
+              <th className="sf-label" style={{ textAlign: "start" }}>{t("ai.headers.name")}</th>
+              <th className="sf-label" style={{ textAlign: "start" }}>{t("ai.headers.value")}</th>
+              <th aria-hidden="true" />
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row, index) => (
+              <tr key={index}>
+                <td style={{ padding: "0.2rem 0.4rem 0.2rem 0" }}>
+                  <input
+                    className="sf-input"
+                    value={row.name}
+                    onChange={setRow(index, "name")}
+                    aria-label={t("ai.headers.name")}
+                    autoComplete="off"
+                    spellCheck={false}
+                  />
+                </td>
+                <td style={{ padding: "0.2rem 0.4rem 0.2rem 0" }}>
+                  <input
+                    className="sf-input"
+                    type="password"
+                    autoComplete="off"
+                    value={row.value}
+                    onChange={setRow(index, "value")}
+                    placeholder={row.hasValue ? t("ai.headers.valueKeep") : ""}
+                    aria-label={t("ai.headers.value")}
+                  />
+                </td>
+                <td style={{ width: "1%" }}>
+                  <button
+                    type="button"
+                    className="sf-button-ghost"
+                    onClick={() => setRows((current) => current.filter((_, i) => i !== index))}
+                    aria-label={t("ai.headers.remove")}
+                    title={t("ai.headers.remove")}
+                  >
+                    <FiTrash2 />
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : (
+        <p className="sf-muted">{t("ai.headers.none")}</p>
+      )}
+      <button
+        type="button"
+        className="sf-button-ghost"
+        style={{ marginTop: "0.5rem" }}
+        disabled={rows.length >= MAX_HEADERS}
+        onClick={() => setRows((current) => [...current, { name: "", value: "", hasValue: false }])}
+      >
+        <FiPlus /> {t("ai.headers.add")}
+      </button>
+    </Modal>
+  );
+}
 
 /** Base64 to a binary string, ignoring whitespace; null when it is not base64. */
 function fromBase64(value) {

@@ -1079,8 +1079,13 @@ const fr = {
     tokenSet: "Une clé est déjà enregistrée",
     tokenHelp: "La clé de ton fournisseur. Elle reste sur le serveur et n'est jamais renvoyée au navigateur.",
     tokenKeep: "Laisse vide pour conserver la clé déjà enregistrée.",
+    advanced: "Configuration avancée",
     headers: {
       title: "En-têtes supplémentaires (facultatif)",
+      button: "En-têtes ({{count}})",
+      ok: "OK",
+      valueKeep: "Laisse vide pour conserver",
+      none: "Aucun en-tête supplémentaire.",
       help: "Envoyés avec chaque requête à l'API du modèle, par exemple la clé propre d'une passerelle ou un en-tête de tenant. Authorization, x-api-key, x-goog-api-key, anthropic-version, Content-Type, Accept et X-Auth-Token sont fixés par l'application et ne peuvent pas être remplacés.",
       name: "Nom",
       value: "Valeur",
