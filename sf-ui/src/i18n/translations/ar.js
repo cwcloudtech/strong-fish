@@ -1086,8 +1086,8 @@ const ar = {
     oidc: {
       standard: "معيار الواجهة البرمجية",
       standardHelp: "الواجهة التي تتحدث بها البوابة: OpenAI (chat completions) أو Anthropic (messages).",
-      tokenUrl: "رابط رمز OIDC",
-      tokenUrlHelp: "نقطة إصدار الرموز في خادم تفويض OIDC.",
+      tokenUrl: "رابط الرمز (اختياري)",
+      tokenUrlHelp: "نقطة إصدار الرموز في خادم تفويض OIDC. اتركه فارغاً لإرسال JWT الموقّع مباشرةً كـ Bearer.",
       credentials: "بيانات الاعتماد",
       credentialsPlaceholder: "شهادة ‎.p12 بترميز base64، أو ملف JSON لبيانات الاعتماد",
       credentialsHelp:

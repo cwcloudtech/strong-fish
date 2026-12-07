@@ -242,3 +242,71 @@ func TestOIDCConnectionAsksTheGateway(t *testing.T) {
 		t.Errorf("tokens = %d, want the cached one reused", tokens.Load())
 	}
 }
+
+// TestOIDCWithoutTokenURLSendsTheSignedJWT: no token URL means no token
+// request - the signed JWT (RS256, aud = the base URL, scope claim) is the
+// Bearer itself, cached, and re-signed once on a 401.
+func TestOIDCWithoutTokenURLSendsTheSignedJWT(t *testing.T) {
+	key, p12 := testBundle(t, "pw")
+	var tokenCalls, calls atomic.Int32
+	var bearers []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/chat/completions":
+			n := calls.Add(1)
+			bearers = append(bearers, strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "))
+			if n == 1 {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"ok"}}]}`))
+		default:
+			tokenCalls.Add(1)
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	connection := models.AIConnection{
+		Provider: models.AIFormatOIDC, Format: models.AIFormatOIDC, BaseURL: server.URL, Model: "m",
+		OIDC: &models.AIOIDCSettings{Standard: "openai", Scopes: "a b",
+			Credentials: base64.StdEncoding.EncodeToString(p12), ClientID: "c", KeyID: "k", P12Password: "pw"},
+	}
+	client := New()
+	for _, question := range []string{"hi", "again"} {
+		if answer, err := client.Ask(context.Background(), connection,
+			Request{Messages: []Turn{TurnOf(models.ChatRoleUser, question)}}); err != nil || answer.Message != "ok" {
+			t.Fatalf("ask %q: %+v, %v", question, answer, err)
+		}
+	}
+	if tokenCalls.Load() != 0 {
+		t.Errorf("%d token requests, want none", tokenCalls.Load())
+	}
+	// 401 + retry, then the cached JWT reused for the second question.
+	if len(bearers) != 3 || bearers[0] == bearers[1] || bearers[1] != bearers[2] {
+		t.Fatalf("bearers = %v; want a re-signed JWT after the 401, then reused", bearers)
+	}
+
+	claims := struct {
+		jwt.RegisteredClaims
+		Scope string `json:"scope"`
+	}{}
+	token, err := jwt.ParseWithClaims(bearers[2], &claims, func(*jwt.Token) (any, error) { return &key.PublicKey, nil },
+		jwt.WithValidMethods([]string{"RS256"}), jwt.WithAudience(server.URL))
+	if err != nil {
+		t.Fatalf("bearer is not a valid RS256 JWT for the base URL: %v", err)
+	}
+	if token.Header["kid"] != "k" || claims.Issuer != "c" || claims.Subject != "c" || claims.Scope != "a b" ||
+		claims.ID == "" || !claims.ExpiresAt.Time.Equal(claims.IssuedAt.Time.Add(oidcAssertionTTL)) {
+		t.Errorf("header/claims = %v %+v", token.Header, claims)
+	}
+}
+
+func TestResolveOIDCTokenURLIsOptional(t *testing.T) {
+	_, p12 := testBundle(t, "pw")
+	config, err := ResolveOIDC(models.AIOIDCSettings{
+		Credentials: base64.StdEncoding.EncodeToString(p12), ClientID: "c", KeyID: "k", P12Password: "pw"})
+	if err != nil || !config.Direct() {
+		t.Fatalf("blank token URL: %+v, %v", config, err)
+	}
+}

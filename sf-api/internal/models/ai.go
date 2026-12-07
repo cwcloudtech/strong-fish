@@ -40,6 +40,7 @@ type AIOIDCSettings struct {
 	// Standard is the API flavour of the gateway: openai or anthropic.
 	Standard string `json:"standard"`
 	// TokenURL is the OIDC token endpoint, also the assertion audience.
+	// Optional: blank sends the signed JWT (aud = base URL) as the Bearer.
 	TokenURL string `json:"tokenUrl"`
 	// ClientID and KeyID may be blank when the credentials JSON carries them.
 	ClientID string `json:"clientId,omitempty"`

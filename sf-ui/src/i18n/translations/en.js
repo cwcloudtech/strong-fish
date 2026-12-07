@@ -1078,8 +1078,8 @@ const en = {
     oidc: {
       standard: "API standard",
       standardHelp: "The API the gateway speaks: OpenAI (chat completions) or Anthropic (messages).",
-      tokenUrl: "OIDC token URL",
-      tokenUrlHelp: "The token endpoint of the OIDC authorization server.",
+      tokenUrl: "Token URL (optional)",
+      tokenUrlHelp: "The token endpoint of the OIDC authorization server. Leave empty to send the signed JWT directly as Bearer.",
       credentials: "Credentials",
       credentialsPlaceholder: "A .p12 certificate in base64, or a credentials JSON",
       credentialsHelp:

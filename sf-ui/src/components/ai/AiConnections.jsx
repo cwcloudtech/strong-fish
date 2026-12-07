@@ -451,7 +451,6 @@ function AiConnectionForm({ connection, providers, busy, onCancel, onSubmit }) {
                 value={form.tokenUrl}
                 onChange={set("tokenUrl")}
                 placeholder="https://"
-                required
               />
               <p className="sf-muted" style={{ fontSize: "0.8rem" }}>{t("ai.oidc.tokenUrlHelp")}</p>
             </div>

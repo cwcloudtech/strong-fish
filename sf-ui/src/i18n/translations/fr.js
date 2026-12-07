@@ -1091,8 +1091,8 @@ const fr = {
     oidc: {
       standard: "Standard d'API",
       standardHelp: "L'API exposée par la passerelle : OpenAI (chat completions) ou Anthropic (messages).",
-      tokenUrl: "URL du jeton OIDC",
-      tokenUrlHelp: "Le point d'accès token du serveur d'autorisation OIDC.",
+      tokenUrl: "URL du jeton (facultatif)",
+      tokenUrlHelp: "Le point d'accès token du serveur d'autorisation OIDC. Laisse vide pour envoyer directement le JWT signé comme Bearer.",
       credentials: "Identifiants",
       credentialsPlaceholder: "Un certificat .p12 en base64, ou un JSON d'identifiants",
       credentialsHelp:

@@ -3,7 +3,9 @@ package ai
 // The litellm-oidc-pkjwt provider: an AI gateway (typically LiteLLM) behind an
 // OIDC authorization server, reached with a Bearer access token obtained by the
 // client credentials grant, the client authenticating with a JWT assertion
-// signed by its own private key (private_key_jwt, RFC 7523).
+// signed by its own private key (private_key_jwt, RFC 7523). The token URL is
+// optional: without one there is no token request, and the same signed JWT
+// (aud = the connection's base URL) is sent directly as the Bearer.
 //
 // Only the authentication and the address are new. The gateway speaks either
 // OpenAI's chat-completions or Anthropic's messages (the connection's
@@ -249,8 +251,15 @@ func decodeP12(der []byte, password string) (*rsa.PrivateKey, error) {
 }
 
 // OIDCConfig is everything a token request needs.
+//
+// TokenURL is optional: when blank there is no token request, and the signed
+// JWT itself (audience = the connection's base URL, set in Audience by
+// askOIDC) is sent to the gateway as the Bearer.
 type OIDCConfig struct {
 	TokenURL string
+	// Audience overrides the assertion's aud (the token URL by default); set
+	// to the base URL in the direct (no token URL) mode.
+	Audience string
 	ClientID string
 	KeyID    string
 	Scopes   []string
@@ -266,10 +275,13 @@ func ParseScopes(s string) []string {
 // configuration: the settings win over the credentials JSON, which fills in
 // what they leave blank. Every failure is an ErrInvalidOIDC naming the fix.
 func ResolveOIDC(settings models.AIOIDCSettings) (OIDCConfig, error) {
+	// Optional: blank sends the signed JWT directly as the Bearer.
 	tokenURL := strings.TrimSpace(settings.TokenURL)
-	if parsed, err := url.Parse(tokenURL); err != nil || tokenURL == "" ||
-		(parsed.Scheme != "https" && parsed.Scheme != "http") || parsed.Host == "" {
-		return OIDCConfig{}, invalidOIDC("the token URL must be an http or https URL")
+	if tokenURL != "" {
+		if parsed, err := url.Parse(tokenURL); err != nil ||
+			(parsed.Scheme != "https" && parsed.Scheme != "http") || parsed.Host == "" {
+			return OIDCConfig{}, invalidOIDC("the token URL must be an http or https URL")
+		}
 	}
 
 	detected, err := detectCredentials(settings.Credentials)
@@ -313,21 +325,36 @@ func ResolveOIDC(settings models.AIOIDCSettings) (OIDCConfig, error) {
 	return config, nil
 }
 
+// Direct reports whether there is no token endpoint: the signed JWT is then
+// the Bearer itself.
+func (config OIDCConfig) Direct() bool { return config.TokenURL == "" }
+
+// oidcClaims are the assertion's claims; Scope is only set in the direct mode
+// (the token request carries the scopes in its form instead).
+type oidcClaims struct {
+	jwt.RegisteredClaims
+	Scope string `json:"scope,omitempty"`
+}
+
 // Assertion is a fresh signed client assertion for config.
 func (config OIDCConfig) Assertion(now time.Time) (string, error) {
 	jti := make([]byte, 16)
 	if _, err := rand.Read(jti); err != nil {
 		return "", err
 	}
-	token := jwt.NewWithClaims(jwt.SigningMethodRS256, jwt.RegisteredClaims{
+	claims := oidcClaims{RegisteredClaims: jwt.RegisteredClaims{
 		Issuer:    config.ClientID,
 		Subject:   config.ClientID,
-		Audience:  jwt.ClaimStrings{config.TokenURL},
+		Audience:  jwt.ClaimStrings{firstText(config.Audience, config.TokenURL)},
 		IssuedAt:  jwt.NewNumericDate(now),
 		NotBefore: jwt.NewNumericDate(now),
 		ExpiresAt: jwt.NewNumericDate(now.Add(oidcAssertionTTL)),
 		ID:        hex.EncodeToString(jti),
-	})
+	}}
+	if config.Direct() {
+		claims.Scope = strings.Join(config.Scopes, " ")
+	}
+	token := jwt.NewWithClaims(jwt.SigningMethodRS256, claims)
 	token.Header["kid"] = config.KeyID
 	return token.SignedString(config.Key)
 }
@@ -361,7 +388,7 @@ type oidcTokens struct {
 
 func oidcCacheKey(config OIDCConfig, settings models.AIOIDCSettings) string {
 	sum := sha256.Sum256([]byte(strings.Join([]string{
-		config.TokenURL, config.ClientID, config.KeyID, strings.Join(config.Scopes, " "),
+		config.TokenURL, config.Audience, config.ClientID, config.KeyID, strings.Join(config.Scopes, " "),
 		settings.Credentials, settings.P12Password,
 	}, "\x00")))
 	return hex.EncodeToString(sum[:])
@@ -389,7 +416,21 @@ func (c *Client) oidcAccessToken(ctx context.Context, config OIDCConfig, key str
 	if entry.access != "" && time.Until(entry.expires) > oidcExpiryDelta {
 		return entry.access, nil
 	}
-	access, expires, err := c.requestOIDCToken(ctx, config)
+	var access string
+	var expires time.Time
+	var err error
+	if config.Direct() {
+		// No token endpoint: the signed JWT is the Bearer, cached like an
+		// access token until 60 s before it expires.
+		now := time.Now()
+		access, err = config.Assertion(now)
+		if err != nil {
+			err = fmt.Errorf("ai: sign the OIDC JWT: %w", err)
+		}
+		expires = now.Add(oidcAssertionTTL)
+	} else {
+		access, expires, err = c.requestOIDCToken(ctx, config)
+	}
 	if err != nil {
 		return "", err
 	}
@@ -482,6 +523,10 @@ func (c *Client) askOIDC(ctx context.Context, connection models.AIConnection,
 	config, err := ResolveOIDC(settings)
 	if err != nil {
 		return Response{}, err
+	}
+	if config.Direct() {
+		// The JWT is addressed to the gateway itself.
+		config.Audience = strings.TrimSpace(connection.BaseURL)
 	}
 	key := oidcCacheKey(config, settings)
 
