@@ -24,6 +24,14 @@ Chaque texte d'exemple suit le fournisseur choisi : ce que les champs
 affichent, ce sont l'adresse, le modèle et le format de clé de ce
 fournisseur-là.
 
+**LiteLLM** est votre propre passerelle (un proxy LiteLLM) : saisissez son
+adresse et le modèle, choisissez son **standard d'API** (OpenAI ou Anthropic), et
+donnez sa **clé d'API** seulement si elle en demande une - elle part en
+`Authorization: Bearer`, et laissée vide aucun en-tête `Authorization` n'est
+envoyé (une passerelle qui attend sa clé dans un autre en-tête la reçoit via
+**En-têtes supplémentaires**). **LiteLLM + OIDC + PKJWT**, juste après, est la même passerelle
+derrière un serveur d'autorisation OIDC.
+
 Une connexion suffit. **Si vous en avez plusieurs** - la vôtre et celle que
 votre coach vous a prêtée - on vous demande laquelle dépenser : un sélecteur
 au-dessus du chat, et un menu sur chaque bouton IA. L'application ne devine

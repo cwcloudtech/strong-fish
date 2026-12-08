@@ -133,6 +133,7 @@ func (h *AIHandler) TestConnection(w http.ResponseWriter, r *http.Request) {
 	if stored != nil {
 		storedHeaders = stored.Headers
 	}
+	keepStoredStandard(&connection, p.aiConnectionPayload, stored)
 	if connection.OIDC != nil {
 		var storedOIDC *models.AIOIDCSettings
 		if stored != nil {
@@ -153,7 +154,7 @@ func (h *AIHandler) TestConnection(w http.ResponseWriter, r *http.Request) {
 		if strings.TrimSpace(connection.Token) == "" && stored != nil {
 			connection.Token = stored.Token
 		}
-		if strings.TrimSpace(connection.Token) == "" {
+		if strings.TrimSpace(connection.Token) == "" && !connection.IsLiteLLM() {
 			writeError(w, http.StatusBadRequest, "A key is required", CodeAIKeyRequired)
 			return
 		}

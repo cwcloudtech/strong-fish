@@ -34,6 +34,8 @@ type aiConnectionData struct {
 	Model     string `json:"model,omitempty"`
 	MaxTokens int    `json:"maxTokens,omitempty"`
 	Token     string `json:"token,omitempty"`
+	// Standard is the API of a litellm gateway (openai or anthropic).
+	Standard string `json:"standard,omitempty"`
 	// OIDC holds the non-secret settings of a litellm-oidc-pkjwt connection;
 	// its two secrets sit beside the token, so an update can keep them when
 	// the form leaves them blank the same way it keeps the token.
@@ -115,6 +117,7 @@ func scanAIConnection(row pgx.Row, withRole, withOwner, withFormat bool) (models
 	connection.MaxTokens = data.MaxTokens
 	connection.Token = data.Token
 	connection.HasToken = strings.TrimSpace(data.Token) != ""
+	connection.Standard = data.Standard
 	for _, header := range data.Headers {
 		connection.Headers = append(connection.Headers, models.AIHeader{
 			Name: header.Name, Value: header.Value, HasValue: header.Value != "",
@@ -294,8 +297,9 @@ func (s *AIStore) Create(ctx context.Context, ownerID string, connection models.
 		Name: connection.Name, Provider: connection.Provider,
 		BaseURL: connection.BaseURL, Model: connection.Model,
 		MaxTokens: connection.MaxTokens, Token: connection.Token,
-		OIDC:    oidcData(connection.OIDC),
-		Headers: headersData(connection.Headers),
+		Standard: connection.Standard,
+		OIDC:     oidcData(connection.OIDC),
+		Headers:  headersData(connection.Headers),
 	}
 	if connection.OIDC != nil {
 		stored.OIDCCredentials = connection.OIDC.Credentials
@@ -326,6 +330,7 @@ func (s *AIStore) Update(ctx context.Context, id string, connection models.AICon
 		Name: connection.Name, Provider: connection.Provider,
 		BaseURL: connection.BaseURL, Model: connection.Model,
 		MaxTokens: connection.MaxTokens,
+		Standard:  connection.Standard,
 		OIDC:      oidcData(connection.OIDC),
 		// The whole list, values resolved by the handler (a blank value in
 		// the form keeps the stored one): it replaces the stored list.
@@ -345,7 +350,7 @@ func (s *AIStore) Update(ctx context.Context, id string, connection models.AICon
 		UPDATE ai_connections
 		SET data = (((CASE WHEN $2::jsonb ? 'oidc' THEN c.data
 		                   ELSE c.data - 'oidc' - 'oidcCredentials' - 'oidcP12Password' END)
-		             - 'headers') || $2::jsonb) ||
+		             - 'headers' - 'standard') || $2::jsonb) ||
 		           CASE WHEN $3 = '' THEN '{}'::jsonb
 		                ELSE jsonb_build_object('token', $3::text) END ||
 		           CASE WHEN $4 = '' THEN '{}'::jsonb

@@ -268,9 +268,10 @@ function AiConnectionForm({ connection, providers, busy, onCancel, onSubmit }) {
     model: connection?.model || "",
     maxTokens: connection?.maxTokens ? String(connection.maxTokens) : "",
     token: "",
-    // litellm-oidc-pkjwt only. The credentials and the P12 password are
-    // write-only like the token: blank keeps what is stored.
-    standard: connection?.oidc?.standard || "openai",
+    // The gateway's API standard, litellm and litellm-oidc-pkjwt. For the
+    // latter the credentials and the P12 password are write-only like the
+    // token: blank keeps what is stored.
+    standard: connection?.oidc?.standard || connection?.standard || "openai",
     tokenUrl: connection?.oidc?.tokenUrl || "",
     credentials: "",
     clientId: connection?.oidc?.clientId || "",
@@ -293,6 +294,8 @@ function AiConnectionForm({ connection, providers, busy, onCancel, onSubmit }) {
   // somebody else's.
   const defaults = providers.find((provider) => provider.name === form.provider);
   const oidc = defaults?.format === OIDC_FORMAT;
+  // The plain gateway: a standard and an optional API key, no OIDC.
+  const litellm = defaults?.format === LITELLM_FORMAT;
   const detected = detectOidcCredentials(form.credentials);
 
   // "Test the connection": in flight, its last result (the request to
@@ -355,6 +358,7 @@ function AiConnectionForm({ connection, providers, busy, onCancel, onSubmit }) {
       // which fills in the default - so the member never has to know the number.
       maxTokens: Number.parseInt(form.maxTokens, 10) || 0,
       token: oidc ? "" : form.token.trim(),
+      ...(litellm ? { standard: form.standard } : {}),
       ...(oidc
         ? {
             oidc: {
@@ -578,8 +582,23 @@ function AiConnectionForm({ connection, providers, busy, onCancel, onSubmit }) {
           </details>
         </>
       ) : (
-      <div className="sf-field">
-        <label className="sf-label">{t("ai.token")}</label>
+      <div className="sf-row" style={{ gap: "0.6rem", flexWrap: "wrap" }}>
+      {litellm ? (
+        <div className="sf-field" style={{ flex: 1, minWidth: 180 }}>
+          <label className="sf-label">{t("ai.oidc.standard")}</label>
+          <Select
+            options={[
+              { value: "openai", label: "OpenAI" },
+              { value: "anthropic", label: "Anthropic" },
+            ]}
+            value={form.standard}
+            onChange={(standard) => setForm((current) => ({ ...current, standard }))}
+          />
+          <p className="sf-muted" style={{ fontSize: "0.8rem" }}>{t("ai.oidc.standardHelp")}</p>
+        </div>
+      ) : null}
+      <div className="sf-field" style={{ flex: 2, minWidth: 220 }}>
+        <label className="sf-label">{litellm ? t("ai.litellm.apiKey") : t("ai.token")}</label>
         <input
           className="sf-input"
           type="password"
@@ -589,8 +608,9 @@ function AiConnectionForm({ connection, providers, busy, onCancel, onSubmit }) {
           placeholder={connection?.hasToken ? t("ai.tokenSet") : defaults?.keyHint || ""}
         />
         <p className="sf-muted" style={{ fontSize: "0.8rem" }}>
-          {connection?.hasToken ? t("ai.tokenKeep") : t("ai.tokenHelp")}
+          {connection?.hasToken ? t("ai.tokenKeep") : litellm ? t("ai.litellm.apiKeyHelp") : t("ai.tokenHelp")}
         </p>
+      </div>
       </div>
       )}
 
@@ -634,6 +654,9 @@ function AiConnectionForm({ connection, providers, busy, onCancel, onSubmit }) {
 
 /** The catalogue format of the OIDC (private_key_jwt) gateway provider. */
 const OIDC_FORMAT = "litellm-oidc-pkjwt";
+
+/** The catalogue format of the plain gateway provider (optional API key). */
+const LITELLM_FORMAT = "litellm";
 
 /** The API's refusal of a connection's OIDC settings. */
 const OIDC_ERROR_CODE = "errors.invalidAiOidc";

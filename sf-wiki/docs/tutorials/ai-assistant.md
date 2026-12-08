@@ -23,6 +23,13 @@ In **Settings**, under **AI connections**, add one:
 Every placeholder follows the provider you pick, so what the fields show is
 that provider's own address, model and key format.
 
+**LiteLLM** is a gateway of your own (a LiteLLM proxy): type its address and the
+model, pick its **API standard** (OpenAI or Anthropic), and give its **API key**
+only if it needs one - it is sent as `Authorization: Bearer`, and left empty no
+`Authorization` header is sent at all (a gateway taking its key in another
+header gets it through **Extra headers**). **LiteLLM + OIDC + PKJWT**, right after it,
+is the same gateway behind an OIDC authorization server.
+
 One connection is enough. **If you have several** - your own and one your
 coach lent you - you are asked which one to spend: a picker above the chat,
 and a menu on each AI button. The app never guesses when there is a choice,

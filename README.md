@@ -740,6 +740,15 @@ also accepted) and the **P12 password** are write-only like a key
 `credentialsSet` / `p12PasswordSet`, a blank field keeps them), and are checked
 on save. Scopes are only sent when set.
 
+**LiteLLM** (`litellm`, `V31`, listed right before the OIDC one) is the same
+gateway without the OIDC authentication: the same **standard** choice and URL
+building (`data.standard`, OpenAI by default), base URL and model required, and
+an **optional** API key (`data.token`, write-only, a blank field keeps it) sent
+as `Authorization: Bearer` for both standards - no `Authorization` header at all
+when it is empty, the gateway needing none or taking its key through an extra
+header. A standard other than openai / anthropic is refused with
+`errors.invalidAiStandard`, a missing model with `errors.aiModelRequired`.
+
 What the table says about models is a **suggestion, never a constraint**. The
 form autocompletes from it and takes anything the member types: a vendor ships
 a model the day before the table hears about it, and an app that refuses it is

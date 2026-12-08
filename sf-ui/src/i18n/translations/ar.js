@@ -836,6 +836,8 @@ const ar = {
     invalidAiBaseUrl: "يجب أن يكون العنوان رابط http أو https.",
     aiKeyRequired: "مفتاح API مطلوب.",
     invalidAiOidc: "إعدادات OIDC غير صالحة: {{message}}",
+    invalidAiStandard: "يجب أن يكون معيار الواجهة البرمجية OpenAI أو Anthropic.",
+    aiModelRequired: "النموذج مطلوب.",
     invalidAiHeaders: "ترويسات غير صالحة: {{message}}",
     invalidAiRole: "لا يمكن منح هذا العضو هذا الوصول.",
     sessionIncomplete: "أكمل الحصة قبل طلب تحليلها.",
@@ -1113,6 +1115,10 @@ const ar = {
       tokenRequest: "فشل طلب الرمز: ها هو.",
       bearerExpires: "تنتهي صلاحية Bearer في {{date}}",
       postman: "لـ Postman:",
+    },
+    litellm: {
+      apiKey: "مفتاح API (اختياري)",
+      apiKeyHelp: "يُرسل في Authorization: Bearer. اتركه فارغاً إذا كانت البوابة لا تحتاج إليه (أو تأخذ مفتاحها عبر ترويسة).",
     },
     oidc: {
       standard: "معيار الواجهة البرمجية",

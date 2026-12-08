@@ -144,6 +144,9 @@ type aiConnectionPayload struct {
 	Model     string `json:"model"`
 	MaxTokens int    `json:"maxTokens"`
 	Token     string `json:"token"`
+	// Standard is read for a litellm provider only: openai (default) or
+	// anthropic. Its Token, the gateway's API key, is optional.
+	Standard string `json:"standard"`
 	// OIDC is read for a litellm-oidc-pkjwt provider only.
 	OIDC *aiOIDCPayload `json:"oidc"`
 	// Headers are the optional extra HTTP headers sent to the model API.
@@ -270,6 +273,22 @@ func (h *AIHandler) normalize(w http.ResponseWriter, r *http.Request,
 		BaseURL: baseURL, Model: model, MaxTokens: maxTokens,
 		Token: strings.TrimSpace(p.Token),
 	}
+	if provider.Format == models.AIFormatLiteLLM {
+		standard := strings.ToLower(strings.TrimSpace(p.Standard))
+		if standard == "" {
+			standard = models.AIFormatOpenAI
+		}
+		if !models.IsValidAIStandard(standard) {
+			writeError(w, http.StatusBadRequest, "The standard must be openai or anthropic", CodeInvalidAIStandard)
+			return models.AIConnection{}, false
+		}
+		// No default model: a gateway serves whatever its operator named.
+		if model == "" {
+			writeError(w, http.StatusBadRequest, "The model is required", CodeAIModelRequired)
+			return models.AIConnection{}, false
+		}
+		connection.Standard = standard
+	}
 	if provider.Format == models.AIFormatOIDC {
 		// No API key on this one: the access token comes from the OIDC
 		// settings, every time it is spent.
@@ -298,6 +317,16 @@ func (h *AIHandler) normalize(w http.ResponseWriter, r *http.Request,
 		}
 	}
 	return connection, true
+}
+
+// keepStoredStandard keeps a litellm connection's stored standard when the
+// payload names none (a client that does not know about it, like the mobile
+// app, must not reset an Anthropic gateway to OpenAI).
+func keepStoredStandard(connection *models.AIConnection, p aiConnectionPayload, stored *models.AIConnection) {
+	if stored != nil && connection.IsLiteLLM() && strings.TrimSpace(p.Standard) == "" &&
+		models.IsValidAIStandard(stored.Standard) {
+		connection.Standard = stored.Standard
+	}
 }
 
 // firstNonBlank is the first of values with something in it.
@@ -396,7 +425,7 @@ func (h *AIHandler) Create(w http.ResponseWriter, r *http.Request) {
 		if !checkOIDC(w, connection, nil) {
 			return
 		}
-	} else if utils.IsBlank(connection.Token) {
+	} else if utils.IsBlank(connection.Token) && !connection.IsLiteLLM() {
 		writeError(w, http.StatusBadRequest, "A key is required", CodeAIKeyRequired)
 		return
 	}
@@ -435,6 +464,7 @@ func (h *AIHandler) Update(w http.ResponseWriter, r *http.Request) {
 	if !checkOIDC(w, connection, owned.OIDC) {
 		return
 	}
+	keepStoredStandard(&connection, p, &owned)
 	if connection.Headers, ok = resolveHeaders(w, p.Headers, owned.Headers); !ok {
 		return
 	}

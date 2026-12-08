@@ -828,6 +828,8 @@ const en = {
     invalidAiBaseUrl: "The address must be an http or https URL.",
     aiKeyRequired: "An API key is required.",
     invalidAiOidc: "Invalid OIDC settings: {{message}}",
+    invalidAiStandard: "The API standard must be OpenAI or Anthropic.",
+    aiModelRequired: "The model is required.",
     invalidAiHeaders: "Invalid headers: {{message}}",
     invalidAiRole: "This member cannot be given that access.",
     sessionIncomplete: "Finish the session before asking for a reading of it.",
@@ -1105,6 +1107,10 @@ const en = {
       tokenRequest: "The token request failed: here it is.",
       bearerExpires: "The Bearer expires on {{date}}",
       postman: "For Postman:",
+    },
+    litellm: {
+      apiKey: "API key (optional)",
+      apiKeyHelp: "Sent as Authorization: Bearer. Leave empty when the gateway needs none (or takes its key through a header).",
     },
     oidc: {
       standard: "API standard",

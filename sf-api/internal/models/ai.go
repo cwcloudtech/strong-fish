@@ -29,6 +29,10 @@ const (
 	// credentials grant with a private_key_jwt assertion, then OpenAI's or
 	// Anthropic's API as the connection's standard says (see AIOIDCSettings).
 	AIFormatOIDC = "litellm-oidc-pkjwt"
+	// AIFormatLiteLLM is the same gateway without the OIDC authentication:
+	// OpenAI's or Anthropic's API as the connection's Standard says, with an
+	// optional API key sent as a Bearer (no Authorization header without one).
+	AIFormatLiteLLM = "litellm"
 )
 
 // AIOIDCSettings is how a litellm-oidc-pkjwt connection gets its access token,
@@ -214,6 +218,9 @@ type AIConnection struct {
 	// OIDC is set on litellm-oidc-pkjwt connections, which authenticate
 	// with these settings instead of Token.
 	OIDC *AIOIDCSettings `json:"oidc,omitempty"`
+	// Standard is the API a litellm gateway speaks: openai or anthropic. Set on
+	// litellm connections only (an OIDC one keeps it in OIDC.Standard).
+	Standard string `json:"standard,omitempty"`
 	// Headers are extra HTTP headers sent with every call to the model API of
 	// this connection (a gateway's own key, a tenant or tracing header). Their
 	// values are write-only like the token: only the names and HasValue
@@ -237,7 +244,18 @@ func (c AIConnection) Configured() bool {
 	if c.Format == AIFormatOIDC || c.Provider == AIFormatOIDC {
 		return c.OIDC != nil && strings.TrimSpace(c.OIDC.Credentials) != ""
 	}
+	if c.IsLiteLLM() {
+		// The API key is optional: a gateway may need none, or take its
+		// authentication through an extra header.
+		return true
+	}
 	return strings.TrimSpace(c.Token) != ""
+}
+
+// IsLiteLLM reports whether c is a plain litellm connection (no OIDC), whose
+// API key is optional.
+func (c AIConnection) IsLiteLLM() bool {
+	return c.Format == AIFormatLiteLLM || (c.Format == "" && c.Provider == AIFormatLiteLLM)
 }
 
 // StripSecrets drops every credential before a connection leaves the API,

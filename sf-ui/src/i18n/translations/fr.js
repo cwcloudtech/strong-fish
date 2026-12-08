@@ -839,6 +839,8 @@ const fr = {
     invalidAiBaseUrl: "L'adresse doit être une URL http ou https.",
     aiKeyRequired: "Une clé d'API est nécessaire.",
     invalidAiOidc: "Paramètres OIDC invalides : {{message}}",
+    invalidAiStandard: "Le standard d'API doit être OpenAI ou Anthropic.",
+    aiModelRequired: "Le modèle est obligatoire.",
     invalidAiHeaders: "En-têtes invalides : {{message}}",
     invalidAiRole: "Ce membre ne peut pas recevoir cet accès.",
     sessionIncomplete: "Termine la séance avant de demander une analyse.",
@@ -1118,6 +1120,10 @@ const fr = {
       tokenRequest: "La requête de jeton a échoué : la voici.",
       bearerExpires: "Le Bearer expire le {{date}}",
       postman: "Pour Postman :",
+    },
+    litellm: {
+      apiKey: "Clé d'API (facultative)",
+      apiKeyHelp: "Envoyée en Authorization: Bearer. Laisse vide si la passerelle n'en demande pas (ou prend sa clé dans un en-tête).",
     },
     oidc: {
       standard: "Standard d'API",
