@@ -1105,6 +1105,10 @@ const fr = {
         valueRequired: "La valeur est obligatoire.",
       },
     },
+    chatReproduce: {
+      title: "Requête pour reproduire",
+      help: "La requête envoyée au fournisseur d'IA qui a échoué : une commande curl, puis la même pour Postman. Chaque clé et valeur d'en-tête est affichée en ******* : remplacez-les par les vôtres pour la rejouer.",
+    },
     test: {
       button: "Tester la connexion",
       running: "Test en cours...",

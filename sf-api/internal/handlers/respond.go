@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strconv"
 
+	"strong-fish-api/internal/ai"
 	"strong-fish-api/internal/middleware"
 	"strong-fish-api/internal/models"
 	"strong-fish-api/internal/store"
@@ -32,6 +33,14 @@ type errorBody struct {
 	// google-health, withings), so a console can say so when several providers
 	// can each fail at once.
 	Provider string `json:"provider,omitempty"`
+	// Request is, on a chat prompt the AI provider failed, the request that
+	// failed with every secret as ******* (global/ai-instruct-5), and
+	// TokenRequest the OIDC token request when that is what failed. Only on
+	// the 502 upstream answer, which is written as is (not through writeError's
+	// generic-5xx rule): it is the caller's own request, masked, and never
+	// logged nor notified.
+	Request      *ai.TracedRequest `json:"request,omitempty"`
+	TokenRequest *ai.TracedRequest `json:"token_request,omitempty"`
 }
 
 // I18n codes for API errors. The frontend looks these up in its own translation

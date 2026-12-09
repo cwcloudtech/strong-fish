@@ -2,6 +2,7 @@ import { FiCopy } from "react-icons/fi";
 
 import Logo from "./Logo";
 import { useI18n } from "../../i18n/I18nContext";
+import { chatReproduceText } from "../../utils/aiReproduce";
 
 /** The loading indicator used while a screen's first fetch is in flight. */
 export function Spinner() {
@@ -33,6 +34,7 @@ export function ErrorMessage({ error }) {
     <>
       <p className="sf-error">{typeof error === "string" ? error : tError(error)}</p>
       {typeof error === "string" ? null : <DebugConsole error={error} />}
+      {typeof error === "string" ? null : <ReproduceConsole error={error} />}
     </>
   );
 }
@@ -57,6 +59,24 @@ export function DebugConsole({ error }) {
       title={`${t("common.troubleshoot")}${provider ? ` \u2014 ${provider}` : ""}`}
       text={text}
     />
+  );
+}
+
+/**
+ * Under the troubleshooting console of a failed AI prompt, the request that
+ * failed, ready to replay (global/ai-instruct-5): a curl command, then the
+ * same for Postman, every secret as ******* by the API. Shown only when the
+ * API attached one (an upstream failure of the provider or its token
+ * endpoint).
+ */
+export function ReproduceConsole({ error }) {
+  const { t } = useI18n();
+  const text = chatReproduceText(error?.response?.data, t);
+  if (!text) return null;
+  return (
+    <TextConsole title={t("ai.chatReproduce.title")} text={text}>
+      <p className="sf-console-help">{t("ai.chatReproduce.help")}</p>
+    </TextConsole>
   );
 }
 

@@ -75,6 +75,9 @@ type Trace struct {
 	// BearerExpiresAt is the expiry of the OIDC Bearer, zero for a key.
 	BearerExpiresAt time.Time
 	secrets         []string
+	// useTokenCache is a chat's trace (NewChatTrace): recorded, but the OIDC
+	// token cache is still read.
+	useTokenCache bool
 }
 
 type traceKey struct{}

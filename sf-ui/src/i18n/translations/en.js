@@ -1092,6 +1092,10 @@ const en = {
         valueRequired: "The value is required.",
       },
     },
+    chatReproduce: {
+      title: "Request to reproduce",
+      help: "The request sent to the AI provider that failed: a curl command, then the same for Postman. Every key and header value is shown as *******: replace them with yours to replay it.",
+    },
     test: {
       button: "Test the connection",
       running: "Testing...",

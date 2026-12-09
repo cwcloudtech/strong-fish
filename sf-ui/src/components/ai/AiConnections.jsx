@@ -21,6 +21,7 @@ import { cwcloudSignupUrl } from "../../utils/cwcloudUrl";
 import { ai as aiApi, search as searchApi } from "../../api/services";
 import useToastError from "../../utils/useToast";
 import { ErrorMessage, TextConsole } from "../common/Feedback";
+import { prettyBody, requestText } from "../../utils/aiReproduce";
 import { useAuth } from "../../context/AuthContext";
 import { useI18n } from "../../i18n/I18nContext";
 
@@ -894,16 +895,6 @@ function saveFailureOf(error, endpoint) {
   };
 }
 
-/** A body pretty-printed when it is JSON, as is otherwise. */
-function prettyBody(body) {
-  if (!body) return "";
-  try {
-    return JSON.stringify(JSON.parse(body), null, 2);
-  } catch {
-    return body;
-  }
-}
-
 /** The troubleshooting console's text: what failed, where, and the body. */
 function troubleshootText(result, t) {
   return [
@@ -918,46 +909,20 @@ function troubleshootText(result, t) {
     .join("\n");
 }
 
-/** A shell single-quoted string. */
-function shellQuote(value) {
-  return `'${String(value).replace(/'/g, "'\\''")}'`;
-}
-
 /**
- * The request a test sent, ready to replay: a curl command, then the same as
- * plain "METHOD URL", "Name: value" lines and the body, for Postman. The model
- * request, or the token request when that is what failed. Static secrets are
- * placeholders; an OIDC Bearer is in clear, with its expiry.
+ * The request a test sent, ready to replay: the model request, or the token
+ * request when that is what failed. Static secrets are placeholders; an OIDC
+ * Bearer is in clear, with its expiry.
  */
 function reproduceText(result, t) {
   const tokenFailed = result.step === "token" && result.token_request;
   const request = tokenFailed || !result.request ? result.token_request : result.request;
-  const headers = Object.entries(request.headers || {});
-  const curl = [
-    `curl -X ${request.method} ${shellQuote(request.url)}`,
-    ...headers.map(([name, value]) => `  -H ${shellQuote(`${name}: ${value}`)}`),
-    request.body ? `  --data-raw ${shellQuote(request.body)}` : null,
-  ]
-    .filter(Boolean)
-    .join(" \\\n");
-  const raw = [
-    `${request.method} ${request.url}`,
-    ...headers.map(([name, value]) => `${name}: ${value}`),
-    "",
-    prettyBody(request.body),
-  ].join("\n");
-  return [
-    tokenFailed ? `# ${t("ai.test.tokenRequest")}` : null,
+  return requestText(request, t, [
+    tokenFailed ? t("ai.test.tokenRequest") : null,
     request.bearer_expires_at
-      ? `# ${t("ai.test.bearerExpires", { date: new Date(request.bearer_expires_at).toLocaleString() })}`
+      ? t("ai.test.bearerExpires", { date: new Date(request.bearer_expires_at).toLocaleString() })
       : null,
-    curl,
-    "",
-    `# ${t("ai.test.postman")}`,
-    raw,
-  ]
-    .filter((line) => line !== null)
-    .join("\n");
+  ]);
 }
 
 /** Base64 to a binary string, ignoring whitespace; null when it is not base64. */

@@ -2900,6 +2900,18 @@ a.sf-thread-who:hover strong { color: var(--sf-primary); text-decoration: underl
 .sf-console-bar {
   margin-top: 0.4rem;
 }
+.sf-console-help {
+  margin: 0.4rem 0 0;
+  font-size: 0.8rem;
+  color: var(--sf-text-muted);
+}
+/* The failure of a chat prompt, above the composer: its troubleshooting and
+   request-to-reproduce consoles (global/ai-instruct-5). */
+.sf-chat-failure {
+  padding: 0 0.6rem 0.4rem;
+  max-height: 40vh;
+  overflow-y: auto;
+}
 .sf-console-copy {
   display: inline-flex;
   align-items: center;

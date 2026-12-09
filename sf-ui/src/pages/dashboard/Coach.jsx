@@ -14,7 +14,7 @@ import downloadBlob from "../../utils/downloadBlob";
 import longDate from "../../utils/longDate";
 import toastOptions from "../../utils/toastOptions";
 import { ai as aiApi } from "../../api/services";
-import { EmptyState, Spinner } from "../../components/common/Feedback";
+import { DebugConsole, EmptyState, ReproduceConsole, Spinner } from "../../components/common/Feedback";
 import { useI18n } from "../../i18n/I18nContext";
 
 /**
@@ -32,6 +32,10 @@ export default function Coach() {
   const [current, setCurrent] = useState(null);
   const [question, setQuestion] = useState("");
   const [asking, setAsking] = useState(false);
+  // The last question's failure, kept for its consoles above the composer
+  // (the provider's answer, and the request to reproduce it); cleared by the
+  // next question.
+  const [failure, setFailure] = useState(null);
   // Open when a question cannot go anywhere: the member has no subscription
   // (none of their own, none shared with them), or the API said so.
   const [noSubscription, setNoSubscription] = useState(false);
@@ -99,6 +103,7 @@ export default function Coach() {
     }
 
     setAsking(true);
+    setFailure(null);
     // Shown immediately, with the answer blank: the model takes seconds, and
     // a composer that empties with nothing in its place reads as a failure.
     const pending = { id: "pending", question: text, answer: "" };
@@ -120,6 +125,7 @@ export default function Coach() {
         setNoSubscription(true);
       } else {
         toastError(err);
+        setFailure(err);
       }
       // The question goes back in the box rather than being lost with the
       // turn that never happened.
@@ -428,6 +434,16 @@ export default function Coach() {
             )}
             <div ref={bottom} />
           </div>
+
+          {/* The toast said what went wrong; the consoles show what the
+              provider answered and the request that failed, to replay it. */}
+          {failure?.response?.data?.detail || failure?.response?.data?.request ||
+          failure?.response?.data?.token_request ? (
+            <div className="sf-chat-failure">
+              <DebugConsole error={failure} />
+              <ReproduceConsole error={failure} />
+            </div>
+          ) : null}
 
           <div className="sf-thread-composer">
             <textarea

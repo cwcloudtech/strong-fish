@@ -1086,8 +1086,18 @@ func (h *AIHandler) ask(w http.ResponseWriter, r *http.Request, userID, connecti
 		}
 		return ai.Response{}, false
 	}
+	return h.answer(w, r, userID, connection, feature, request)
+}
 
-	answer, err := h.converse(r, connection, request)
+// answer puts the question through connection, turning a failure into the
+// answer the clients read: a provider's failure carries its detail and the
+// request to reproduce it (global/ai-instruct-5), with every secret masked.
+func (h *AIHandler) answer(w http.ResponseWriter, r *http.Request, userID string,
+	connection models.AIConnection, feature string, request ai.Request) (ai.Response, bool) {
+	// The calls actually sent are recorded, for the request to reproduce.
+	trace := ai.NewChatTrace()
+	trace.AddSecrets(connectionSecrets(connection)...)
+	answer, err := h.converse(r.WithContext(ai.WithTrace(r.Context(), trace)), connection, request)
 	if err != nil {
 		var refused ai.ErrRefused
 		switch {
@@ -1102,21 +1112,25 @@ func (h *AIHandler) ask(w http.ResponseWriter, r *http.Request, userID, connecti
 			// console can show them - the same shape a device read uses.
 			slog.Error("ai: the provider refused",
 				"provider", connection.Provider, "model", connection.Model, "error", err)
-			writeJSON(w, http.StatusBadGateway, errorBody{
+			body := errorBody{
 				Message:  "The AI provider refused the request",
 				I18nCode: CodeAIRefused,
 				Detail:   err.Error(),
 				Provider: connection.Provider,
-			})
+			}
+			withReproduce(&body, trace)
+			writeJSON(w, http.StatusBadGateway, body)
 		default:
 			slog.Error("ai: the provider could not be reached",
 				"provider", connection.Provider, "error", err)
-			writeJSON(w, http.StatusBadGateway, errorBody{
+			body := errorBody{
 				Message:  "The AI provider could not be reached",
 				I18nCode: CodeUpstream,
 				Detail:   err.Error(),
 				Provider: connection.Provider,
-			})
+			}
+			withReproduce(&body, trace)
+			writeJSON(w, http.StatusBadGateway, body)
 		}
 		return ai.Response{}, false
 	}
@@ -1151,6 +1165,18 @@ func (h *AIHandler) ask(w http.ResponseWriter, r *http.Request, userID, connecti
 	return answer, true
 }
 
+// withReproduce adds to a provider failure the request that failed, every
+// secret masked: the model call, or the OIDC token request when that is what
+// failed (then no model call was sent for this round). Nothing when nothing
+// was sent (a JWT that could not be signed, a client-side error).
+func withReproduce(body *errorBody, trace *ai.Trace) {
+	if trace.Token != nil && trace.Token.Failed() {
+		body.TokenRequest = trace.Reproduce(trace.Token)
+		return
+	}
+	body.Request = trace.Reproduce(trace.Model)
+}
+
 // maxToolRounds bounds the agent loop: how many times the model may call tools
 // before it must answer. Each round is one more provider call, so it is kept
 // small; after the cap a final call is made with the tools withheld, so the
@@ -1172,6 +1198,11 @@ func (h *AIHandler) converse(r *http.Request, connection models.AIConnection,
 		var release func()
 		r, release = h.withToolKey(r)
 		defer release()
+		// The key may come back in a tool result: masked in a request to
+		// reproduce like the connection's own secrets.
+		if key := toolKeyFrom(r.Context()); key != nil {
+			ai.AddTraceSecrets(r.Context(), key.token)
+		}
 	}
 	var spent ai.Usage
 	for round := 0; round < maxToolRounds; round++ {

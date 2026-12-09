@@ -415,8 +415,11 @@ func (c *Client) oidcAccessToken(ctx context.Context, config OIDCConfig, key str
 	defer entry.mu.Unlock()
 	// A connection test never reads the cache: the token endpoint (or the
 	// signing) is part of what it tests. The fresh token is still cached.
+	// A chat's trace (NewChatTrace) still reads it: it is only recording.
 	trace := traceFrom(ctx)
-	if trace == nil && entry.access != "" && time.Until(entry.expires) > oidcExpiryDelta {
+	if (trace == nil || trace.useTokenCache) && entry.access != "" &&
+		time.Until(entry.expires) > oidcExpiryDelta {
+		trace.AddSecrets(entry.access)
 		return entry.access, nil
 	}
 	var access string
