@@ -14,7 +14,8 @@
     "react-markdown": "^10.1.0",
     "react-router-dom": "^6.26.2",
     "react-scripts": "5.0.1",
-    "react-toastify": "^10.0.5"
+    "react-toastify": "^10.0.5",
+    "remark-gfm": "^4.0.1"
   },
   "devDependencies": {
     "typescript": "^4.9.5"

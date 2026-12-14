@@ -1,4 +1,5 @@
 import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
 import { FiDownload } from "react-icons/fi";
 
 // A link the assistant posts to a file it generated (a fitness/health or a
@@ -37,8 +38,24 @@ const renderAnchor = ({ node, href, children, ...props }) => {
   );
 };
 
-// Markdown renders an assistant answer, turning the temporary download links it
-// posts into download buttons. A drop-in for a bare <ReactMarkdown>.
+// A table rendered in a horizontally scrollable wrapper, so a wide roster (one
+// column per thing a coach wants to see) does not overflow a narrow chat bubble.
+const renderTable = ({ node, ...props }) => (
+  <div className="sf-markdown-table-wrapper">
+    <table {...props} />
+  </div>
+);
+
+// Markdown renders an assistant answer. GitHub-flavored (remark-gfm) so the
+// coach's roster and session tables draw as tables, task lists and strikethrough
+// render, and bare URLs autolink. Temporary download links it posts become
+// download buttons. A drop-in for a bare <ReactMarkdown>.
 export default function Markdown({ children }) {
-  return <ReactMarkdown components={{ a: renderAnchor }}>{children || ""}</ReactMarkdown>;
+  return (
+    <div className="sf-markdown">
+      <ReactMarkdown remarkPlugins={[remarkGfm]} components={{ a: renderAnchor, table: renderTable }}>
+        {children || ""}
+      </ReactMarkdown>
+    </div>
+  );
 }

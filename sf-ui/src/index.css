@@ -854,6 +854,42 @@ button {
 
 .sf-table-wrapper { overflow-x: auto; }
 
+/* --- the assistant's markdown (GitHub-flavored: tables, task lists) ---
+   A coach's roster and a session come back as Markdown tables; they are read in
+   a chat bubble, so the table scrolls sideways rather than overflowing it. */
+.sf-markdown-table-wrapper {
+  width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--sf-border);
+  border-radius: var(--sf-radius);
+  margin: 8px 0;
+}
+.sf-markdown table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.92em;
+  margin: 0;
+}
+.sf-markdown thead th {
+  background-color: var(--sf-bg-alt);
+  font-weight: 600;
+}
+.sf-markdown th,
+.sf-markdown td {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--sf-border);
+  border-right: 1px solid var(--sf-border);
+  vertical-align: top;
+  text-align: left;
+}
+.sf-markdown th:last-child,
+.sf-markdown td:last-child { border-right: none; }
+.sf-markdown tbody tr:last-child td { border-bottom: none; }
+.sf-markdown tbody tr:nth-child(even) td { background-color: var(--sf-bg-alt); }
+/* Task lists (- [ ] / - [x]) render with a checkbox and no bullet. */
+.sf-markdown ul.contains-task-list { list-style: none; padding-left: 0.5em; }
+.sf-markdown li.task-list-item { list-style: none; }
+
 /* --- reordering sets inside a session ---
    The handle is a grip, not a button: the whole row is draggable, and the
    icon is there to say so. The insertion line is drawn inset on the cells
