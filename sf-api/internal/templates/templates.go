@@ -52,6 +52,14 @@ var HealthSkill string
 //go:embed tools.skill.md
 var AssistantToolSkill string
 
+// RosterSkill tells the assistant how to give a coach their athletes' last
+// sessions as a Markdown table (the athletes_last_sessions tool), and how to read
+// one named block and session ("bloc 6", "W4 S1"). Sent with the tool skill, so
+// it is there exactly when the tools that back it are offered.
+//
+//go:embed roster.skill.md
+var RosterSkill string
+
 // MessageEmail is the template for a locale, falling back to English for a
 // language nothing has been translated into yet - an email in the wrong
 // language beats no email at all.

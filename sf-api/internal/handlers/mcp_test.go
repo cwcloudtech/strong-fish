@@ -95,13 +95,15 @@ func TestMCPToolsList(t *testing.T) {
 	if !bare[mcpSkillToolName] {
 		t.Errorf("tools/list missing %q", mcpSkillToolName)
 	}
-	if bare[toolSfAPIName] {
-		t.Errorf("tools/list must NOT offer %q with no loopback base wired", toolSfAPIName)
+	if bare[toolSfAPIName] || bare[toolAthletesLastSessionsName] {
+		t.Errorf("tools/list must NOT offer the API tools with no loopback base wired")
 	}
 
 	wired := names(&AIHandler{selfURL: "http://127.0.0.1:65535"})
-	if !wired[mcpSkillToolName] || !wired[toolSfAPIName] {
-		t.Errorf("tools/list with loopback wired = %v, want both %q and %q", wired, mcpSkillToolName, toolSfAPIName)
+	for _, want := range []string{mcpSkillToolName, toolSfAPIName, toolAthletesLastSessionsName} {
+		if !wired[want] {
+			t.Errorf("tools/list with loopback wired = %v, missing %q", wired, want)
+		}
 	}
 }
 

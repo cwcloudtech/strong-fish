@@ -1,9 +1,10 @@
 # Using the strong-fish API
 
-You have one tool, `strong_fish_api`. It calls strong-fish's own HTTP API **as
+Your main tool is `strong_fish_api`. It calls strong-fish's own HTTP API **as
 the signed-in member**, with their own permissions. Use it to ground what you
 say in their real data instead of guessing, and to record a training session
-for them when they ask.
+for them when they ask. (A coach also has `athletes_last_sessions` for their
+roster — see the roster skill.)
 
 Every call runs as this member, authenticated by a temporary `ai-agent-*` API
 key minted for this prompt alone and deleted as soon as you answer — never with

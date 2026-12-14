@@ -706,7 +706,7 @@ func (h *AIHandler) Chat(w http.ResponseWriter, r *http.Request) {
 	system := templates.CoachSkill + "\n\n" + h.memberContext(r, userID, locale) +
 		"\n\n" + ChatLanguageRule(locale)
 	if len(tools) > 0 {
-		system += "\n\n" + templates.AssistantToolSkill
+		system += "\n\n" + templates.AssistantToolSkill + "\n\n" + templates.RosterSkill
 	}
 	answer, ok := h.ask(w, r, userID, p.ConnectionID, "chat", ai.Request{
 		System:    system,
@@ -847,7 +847,7 @@ func (h *AIHandler) CWCloudAdapter(w http.ResponseWriter, r *http.Request) {
 	system := templates.CoachSkill + "\n\n" + h.memberContext(r, userID, locale) +
 		"\n\n" + ChatLanguageRule(locale)
 	if len(tools) > 0 {
-		system += "\n\n" + templates.AssistantToolSkill
+		system += "\n\n" + templates.AssistantToolSkill + "\n\n" + templates.RosterSkill
 	}
 	if extra := strings.Join(callerSystem, "\n\n"); strings.TrimSpace(extra) != "" {
 		system += "\n\nThe caller also provided these instructions; follow them " +

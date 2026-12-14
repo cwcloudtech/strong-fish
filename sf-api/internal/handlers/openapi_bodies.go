@@ -76,6 +76,7 @@ func EndpointDocs() map[string]openapi.EndpointDoc {
 		"GET /v1/clubs/{clubId}/programs/": query(p("memberId")),
 
 		// --- training (the member's assigned blocks) ---
+		"GET /v1/training/last-sessions":                   query(p("clubId")),
 		"PUT /v1/training/{assignmentId}/status":           body(assignmentStatusPayload{}),
 		"PUT /v1/training/{assignmentId}/sets/{setId}/log": body(logSetPayload{}),
 		"PUT /v1/training/{assignmentId}/sets/{setId}/vbt": body(models.BarSetVBT{}),

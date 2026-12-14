@@ -299,6 +299,7 @@ func mcpSkillResources() []mcpSkillRes {
 	return []mcpSkillRes{
 		{"strong-fish://skills/coach", "coach", "coaching", "How the assistant coaches and answers", templates.CoachSkill},
 		{"strong-fish://skills/api", "api", "strong-fish API tool", "How the assistant uses the API tool: reads, and the confirmed-write handshake", templates.AssistantToolSkill},
+		{"strong-fish://skills/roster", "roster", "coach roster", "How the assistant gives a coach their athletes' last sessions and reads a named block/session", templates.RosterSkill},
 		{"strong-fish://skills/health", "health", "fitness reading", "How the assistant reads a member's fitness and health data", templates.HealthSkill},
 		{"strong-fish://skills/feedback", "feedback", "session review", "How the assistant reviews a finished training session", templates.FeedbackSkill},
 	}
@@ -310,6 +311,7 @@ func mcpSkillBundle() string {
 	return strings.Join([]string{
 		templates.CoachSkill,
 		templates.AssistantToolSkill,
+		templates.RosterSkill,
 		templates.HealthSkill,
 		templates.FeedbackSkill,
 	}, "\n\n---\n\n")

@@ -273,8 +273,12 @@ func TestToolsOfferedOnlyWithLoopback(t *testing.T) {
 		t.Errorf("tools offered with no loopback base: %v", got)
 	}
 	h := NewAIHandler(nil, nil, nil, "").WithLoopback("http://127.0.0.1:8080")
-	if len(h.tools()) != 1 || h.tools()[0].Name != toolSfAPIName {
-		t.Errorf("expected the single %s tool, got %v", toolSfAPIName, h.tools())
+	names := map[string]bool{}
+	for _, tool := range h.tools() {
+		names[tool.Name] = true
+	}
+	if len(h.tools()) != 2 || !names[toolSfAPIName] || !names[toolAthletesLastSessionsName] {
+		t.Errorf("expected the %s and %s tools, got %v", toolSfAPIName, toolAthletesLastSessionsName, h.tools())
 	}
 }
 
@@ -325,7 +329,7 @@ func TestCWCloudRunsTheAgentLoop(t *testing.T) {
 
 	for i, body := range sent {
 		tools, ok := body["tools"].([]any)
-		if !ok || len(tools) != 1 {
+		if !ok || len(tools) != 2 {
 			t.Errorf("request %d tools = %v, want the catalogue", i, body["tools"])
 		}
 		if system, _ := body["system"].(string); !strings.Contains(system, toolSfAPIName) ||

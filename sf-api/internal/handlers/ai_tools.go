@@ -34,6 +34,12 @@ import (
 const (
 	toolSfAPIName = "strong_fish_api"
 
+	// toolAthletesLastSessionsName is the coach's roster tool: every athlete they
+	// supervise with their last recorded session and its feedback, for the
+	// per-athlete markdown table (see roster.skill.md). A read-only shortcut over
+	// GET /v1/training/last-sessions.
+	toolAthletesLastSessionsName = "athletes_last_sessions"
+
 	// apiToolTimeout bounds one self-call. Generous: reading a whole programme
 	// takes a moment.
 	apiToolTimeout = 30 * time.Second
@@ -87,7 +93,40 @@ func (h *AIHandler) tools() []ai.Tool {
 	if h.selfURL == "" {
 		return nil
 	}
-	return []ai.Tool{{
+	return []ai.Tool{sfAPITool(), athletesLastSessionsTool()}
+}
+
+// athletesLastSessionsTool is the coach's roster: every athlete they supervise
+// with their last recorded session and its feedback, in one read. A dedicated
+// tool (not just a documented strong_fish_api path) so "give me everyone's last
+// session" is one call, and so an external MCP client discovers it in tools/list.
+func athletesLastSessionsTool() ai.Tool {
+	return ai.Tool{
+		Name: toolAthletesLastSessionsName,
+		Description: "List the coaching member's athletes, each with their LAST recorded training session and its " +
+			"feedback - the roster behind a \"give me the last session of all my athletes\" request. Read-only. " +
+			"Returns, per athlete: their name and clubs, and lastSession (null when they have never logged one) " +
+			"with its date (the most recent set entry/update), programme and day, how many sets they logged of the " +
+			"day, a per-lift summary (sets and best estimated 1RM), their set comments, and the latest session " +
+			"feedback. Use it to build a per-athlete Markdown table with a short synthesis. For one athlete's full " +
+			"session detail, follow up with strong_fish_api GET on their assignment (lastSession.assignmentId). " +
+			"It runs with the member's OWN permissions: a non-coach simply gets an empty list.",
+		Parameters: map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"clubId": map[string]any{
+					"type":        "string",
+					"description": "Optional: limit the roster to one club by its id. Omit for every club the member coaches.",
+				},
+			},
+		},
+	}
+}
+
+// sfAPITool is the general API tool: strong-fish's own HTTP API called as the
+// signed-in member, reads open and writes allowlisted to recording a session.
+func sfAPITool() ai.Tool {
+	return ai.Tool{
 		Name: toolSfAPIName,
 		Description: "Call strong-fish's own HTTP API as the signed-in member, to ground your answer in " +
 			"their real data and to record a training session for them. It runs with the member's OWN " +
@@ -129,7 +168,7 @@ func (h *AIHandler) tools() []ai.Tool {
 			},
 			"required": []string{"path"},
 		},
-	}}
+	}
 }
 
 // runTool executes one tool call and returns its result as a JSON string. It
@@ -146,9 +185,30 @@ func (h *AIHandler) runTool(r *http.Request, call ai.ToolCall) string {
 		}
 		_ = json.Unmarshal(call.Args, &args)
 		return h.toolSfAPI(r, args.Method, args.Path, args.Body, args.Confirm)
+	case toolAthletesLastSessionsName:
+		var args struct {
+			ClubID string `json:"clubId"`
+		}
+		_ = json.Unmarshal(call.Args, &args)
+		return h.toolAthletesLastSessions(r, args.ClubID)
 	default:
 		return aiToolErrorJSON("unknown tool")
 	}
+}
+
+// toolAthletesLastSessions is the roster tool: a read-only self-call to the
+// coach's last-sessions endpoint, as the signed-in member (so a non-coach gets an
+// empty list, and nobody sees an athlete outside a club they may read). The
+// optional clubId scopes it to one club.
+func (h *AIHandler) toolAthletesLastSessions(r *http.Request, clubID string) string {
+	if h.selfURL == "" {
+		return aiToolJSON(map[string]any{"error": "the strong-fish API is not reachable from here"})
+	}
+	requestURI := "/v1/training/last-sessions"
+	if c := strings.TrimSpace(clubID); c != "" {
+		requestURI += "?clubId=" + url.QueryEscape(c)
+	}
+	return h.selfCall(r, http.MethodGet, requestURI, nil)
 }
 
 // toolSfAPI performs one call against strong-fish's own API as the signed-in

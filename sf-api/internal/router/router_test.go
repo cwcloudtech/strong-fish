@@ -157,6 +157,7 @@ var routes = []struct{ method, path string }{
 	{"POST", "/v1/users/me/storages/st-1/shares"},
 	{"DELETE", "/v1/users/me/storages/st-1/shares/user-1"},
 	{"GET", "/v1/storages"},
+	{"GET", "/v1/training/last-sessions"},
 	{"POST", "/v1/ai/chat"},
 	{"POST", "/v1/ai/cwcloud/adapter"},
 	{"POST", "/v1/ai/mcp"},

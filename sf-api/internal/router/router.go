@@ -640,6 +640,10 @@ func New(h Handlers, users *store.UserStore, clubs *store.ClubStore, o Options) 
 			// feedback they leave on each set.
 			r.Route("/training", func(r chi.Router) {
 				r.Get("/", h.Training.ListAssignments)
+				// The coach's roster: every athlete they supervise with their last
+				// recorded session + feedback. A static leaf, registered before the
+				// {assignmentId} route so "last-sessions" is not read as an id.
+				r.Get("/last-sessions", h.Training.AthletesLastSessions)
 				r.Route("/{assignmentId}", func(r chi.Router) {
 					r.Get("/", h.Training.Get)
 					r.Put("/status", h.Training.SetStatus)
