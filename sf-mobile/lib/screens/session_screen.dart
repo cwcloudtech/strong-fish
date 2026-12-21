@@ -600,6 +600,19 @@ class _SetTile extends ConsumerWidget {
       subtitle: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          // The movement note may carry a form-check or demo link (often pasted
+          // from the imported program), shown under the exercise name as the web
+          // does: tappable, with a play button for a recognised video.
+          if (set.notes.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 2),
+              child: LinkifiedText(
+                set.notes,
+                style: Theme.of(context).textTheme.bodySmall,
+                openVideoInScreen: true,
+                baseUrl: ref.read(apiProvider).client.apiUrl,
+              ),
+            ),
           // The reps and "on the bar" both read as what happened when there
           // is a log: a set logged at 3 reps and 130 kg next to "5 × 122.5"
           // describes a session nobody did. The colour is what says which of

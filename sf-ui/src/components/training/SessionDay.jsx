@@ -191,7 +191,15 @@ export default function SessionDay({
                             {t("session.beltless")}
                           </span>
                         ) : null}
-                        {set.notes ? <div className="sf-muted">{set.notes}</div> : null}
+                        {/* The movement note may carry a form-check or demo
+                            link (often pasted from the imported program): same
+                            treatment as a set comment - clickable, with a play
+                            button for a recognised video. */}
+                        {set.notes ? (
+                          <div className="sf-muted">
+                            <LinkifiedText videoInModal text={set.notes} />
+                          </div>
+                        ) : null}
                       </td>
                       <td className="sf-table-num">
                         {/* What the athlete actually got, for the same reason
