@@ -108,6 +108,11 @@ type ParsedSet struct {
 	// what identifies which lift a percentage was authored against (see
 	// referenceFromLoad), so it's kept for the duration of the parse.
 	sourceLoad float64
+	// rpeStep is how many RPE points to add for each week of a block, read from
+	// a "+1 RPE / ajouter 1 rpe/semaine" remark (see rpeWeeklyStepFrom). It is
+	// zero for every other row, and only the block layout sets it: parseBlockSheet
+	// reads it when it repeats a session across the block's weeks.
+	rpeStep float64
 }
 
 // Column indices in a day block's set rows, as laid out by the reference
@@ -145,11 +150,19 @@ func Parse(data []byte) (*ParsedProgram, error) {
 
 	program := &ParsedProgram{RefOneRMs: map[string]float64{}}
 
+	// Hidden sheets are the coach's own scratch space - last month's block, a
+	// template, a calculations tab - and excelize lists them alongside the
+	// visible ones. Importing one surprised a coach whose workbook still carried
+	// an earlier block under a hidden tab, turning a four-week upload into eight,
+	// so only the sheets the coach can see are read. A hidden sheet that does
+	// hold a program is reported, in case it was hidden by accident.
+	sheets, hiddenPrograms := visibleSheets(file)
+
 	// The refs sheet must be read first: the reference 1RMs are what let
 	// resolveReference work out which lift each week's percentages are
 	// programmed off.
 	accessories := map[string]bool{}
-	for _, name := range file.GetSheetList() {
+	for _, name := range sheets {
 		if refsSheetNames[strings.ToLower(strings.TrimSpace(name))] {
 			rows, err := file.GetRows(name)
 			if err != nil {
@@ -164,7 +177,7 @@ func Parse(data []byte) (*ParsedProgram, error) {
 	// week-per-sheet workbook numbers its own weeks and leaves this at zero.
 	weekOffset := 0
 	weeks := 0
-	for _, sheet := range file.GetSheetList() {
+	for _, sheet := range sheets {
 		if refsSheetNames[strings.ToLower(strings.TrimSpace(sheet))] {
 			continue
 		}
@@ -202,8 +215,48 @@ func Parse(data []byte) (*ParsedProgram, error) {
 		return nil, ErrNoProgramFound
 	}
 	program.Weeks = weeks
+	for _, name := range hiddenPrograms {
+		program.Warnings = append(program.Warnings, fmt.Sprintf(
+			"the sheet %q is hidden in this workbook, so it wasn't imported", name))
+	}
 	program.Exercises = collectExercises(program.Days, program.RefOneRMs, accessories)
 	return program, nil
+}
+
+// visibleSheets splits a workbook's sheets into the ones a coach can see, which
+// are the ones imported, and the hidden ones that nonetheless hold a program,
+// which are reported so an accidental hide doesn't silently drop a block.
+func visibleSheets(file *excelize.File) (visible, hiddenPrograms []string) {
+	for _, name := range file.GetSheetList() {
+		// A sheet whose visibility can't be read is treated as visible: better to
+		// import a tab than to drop it on an unexpected error.
+		if shown, err := file.GetSheetVisible(name); err != nil || shown {
+			visible = append(visible, name)
+			continue
+		}
+		if rows, err := file.GetRows(name); err == nil && sheetHoldsProgram(name, rows) {
+			hiddenPrograms = append(hiddenPrograms, name)
+		}
+	}
+	return visible, hiddenPrograms
+}
+
+// sheetHoldsProgram reports whether a sheet carries training days, so that a
+// hidden calculations or notes tab doesn't raise a spurious "not imported"
+// warning while a hidden week or block does.
+func sheetHoldsProgram(name string, rows [][]string) bool {
+	if refsSheetNames[strings.ToLower(strings.TrimSpace(name))] {
+		return false
+	}
+	if isBlockSheet(rows) || isProseSheet(rows) {
+		return true
+	}
+	for _, row := range rows {
+		if isHeaderRow(row) {
+			return true
+		}
+	}
+	return false
 }
 
 // collectExercises reduces every set down to the distinct movements the

@@ -56,6 +56,48 @@ var (
 // each session, and the header echo itself.
 var blockSkipLabels = map[string]bool{"coach": true, "athlete": true, "athlète": true, "exercices": true, "exercise": true, "exercises": true}
 
+// maxRPE caps a prescribed RPE: 10 is a maximal effort, and a weekly
+// progression must not climb past it.
+const maxRPE = 10
+
+var (
+	// rpeProgressionAdd matches a remark that tells the effort to climb each
+	// week: "Ajouter 1 rpe/semaine", "ajouter un rpe", "augmenter d'1 rpe",
+	// "+1 RPE", "add 1 rpe/week", "increase 1 rpe per week". The amount is
+	// optional - "ajouter un rpe" means one point a week.
+	rpeProgressionAdd = regexp.MustCompile(`(?i)(?:ajouter|augmenter|monter|add|increase|increment|raise|\+)\s*(?:d['’]\s*)?(?:(\d+(?:[.,]\d+)?)\s*|une?\s+|one\s+|a\s+)?rpe`)
+	// rpeProgressionPerWeek matches a bare weekly rate written without a verb:
+	// "1 rpe/semaine", "1 rpe par semaine", "1 rpe / week", "1 rpe per week".
+	rpeProgressionPerWeek = regexp.MustCompile(`(?i)(\d+(?:[.,]\d+)?)\s*rpe\s*(?:/|\bpar\b|\bper\b)\s*(?:semaines?|weeks?|sem|wk)`)
+)
+
+// rpeWeeklyStepFrom reads a per-week RPE progression out of a coach's remark.
+// These block sheets write "Ajouter 1 rpe/semaine"; a coach might write it in
+// English ("add 1 rpe/week"), spell the number ("ajouter un rpe") or shorten it
+// ("+1 RPE"). It returns how many RPE points to add each week after the first,
+// or 0 when the remark prescribes no progression.
+func rpeWeeklyStepFrom(notes string) float64 {
+	if utils.IsBlank(notes) {
+		return 0
+	}
+	if m := rpeProgressionAdd.FindStringSubmatch(notes); m != nil {
+		return rpeStepValue(m[1])
+	}
+	if m := rpeProgressionPerWeek.FindStringSubmatch(notes); m != nil {
+		return rpeStepValue(m[1])
+	}
+	return 0
+}
+
+// rpeStepValue reads the captured amount, defaulting to one point a week when
+// the coach wrote it as a word ("un", "a") or left it implicit.
+func rpeStepValue(captured string) float64 {
+	if v, ok := number(captured); ok && v > 0 {
+		return v
+	}
+	return 1
+}
+
 // blockLayout is where each field sits in one block sheet, discovered from its
 // header row rather than assumed: the columns before the first week column are
 // the prescription, everything from there on is somebody's log.
@@ -192,8 +234,25 @@ func parseBlockSheet(sheetName string, rows [][]string, weekOffset, startPositio
 	days := make([]ParsedDay, 0, weeks*len(prescriptions))
 	for week := 1; week <= weeks; week++ {
 		for day, p := range prescriptions {
+			// The prescription is repeated every week of the block, except where
+			// the coach asked the effort to climb: a "+1 RPE / ajouter 1
+			// rpe/semaine" remark raises each set's RPE by that step per week,
+			// capped at 10. A fresh pointer per week keeps the weeks from sharing
+			// - and so mutating - one RPE value.
 			sets := make([]ParsedSet, len(p.sets))
-			copy(sets, p.sets)
+			for i, src := range p.sets {
+				set := src
+				if src.RPE != nil {
+					rpe := *src.RPE
+					if src.rpeStep > 0 {
+						if rpe += float64(week-1) * src.rpeStep; rpe > maxRPE {
+							rpe = maxRPE
+						}
+					}
+					set.RPE = &rpe
+				}
+				sets[i] = set
+			}
 			days = append(days, ParsedDay{
 				Week:     weekOffset + week,
 				Day:      day + 1,
@@ -217,6 +276,9 @@ func parseBlockSession(sheetName string, rows [][]string, from, to int, layout b
 	var sets []ParsedSet
 	current := utils.EMPTY
 	currentNotes := utils.EMPTY
+	// The weekly RPE progression the movement's remark asks for, if any, read
+	// once when the movement opens and carried down its back-off rows.
+	var currentStep float64
 	// The last RPE typed for the movement being read. These sheets leave the
 	// cell blank on a row that continues the one above it - "1 x 4 @ 8" then
 	// "2 x 4" - and the same slot is filled in explicitly elsewhere in the
@@ -234,12 +296,13 @@ func parseBlockSession(sheetName string, rows [][]string, from, to int, layout b
 
 		if name := blockExerciseName(cell(row, layout.name)); utils.IsNotBlank(name) {
 			if blockSkipLabels[strings.ToLower(name)] {
-				current, currentNotes, currentRPE = utils.EMPTY, utils.EMPTY, nil
+				current, currentNotes, currentRPE, currentStep = utils.EMPTY, utils.EMPTY, nil, 0
 				continue
 			}
 			current = name
 			currentNotes = strings.TrimSpace(cell(row, layout.notes))
 			currentRPE = nil
+			currentStep = rpeWeeklyStepFrom(currentNotes)
 		}
 
 		setsReps := strings.TrimSpace(cell(row, layout.setsReps))
@@ -297,6 +360,7 @@ func parseBlockSession(sheetName string, rows [][]string, from, to int, layout b
 				RPE:          rpe,
 				LoadMode:     mode,
 				Notes:        notes,
+				rpeStep:      currentStep,
 			})
 		}
 	}
