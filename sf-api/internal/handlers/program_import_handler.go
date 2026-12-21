@@ -104,6 +104,90 @@ func (h *ProgramHandler) Import(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// reimportResponse reports a re-import: the refreshed program, what changed, and
+// the same import diagnostics (invented exercises, reference maxes, warnings).
+type reimportResponse struct {
+	Program models.Program `json:"program"`
+	// Changes is what the re-import reconciled: sessions and sets added, updated
+	// or removed, and how many removed sets carried an athlete's log.
+	Changes          store.ReimportStats `json:"changes"`
+	CreatedExercises []models.Exercise   `json:"createdExercises"`
+	ReferenceOneRMs  map[string]float64  `json:"referenceOneRms"`
+	Warnings         []string            `json:"warnings"`
+}
+
+// Reimport re-reads an uploaded spreadsheet into an existing program, refreshing
+// every prescribed set while preserving what the athletes logged against it -
+// their perceived RPE, comments and bar speed. A coach can tweak a block in
+// their spreadsheet (new reps, a weekly RPE progression) and re-upload it
+// without resetting everyone who has already started training it. The matching
+// is by session (week, day) and by each set's order within a session; see
+// store.Reimport.
+func (h *ProgramHandler) Reimport(w http.ResponseWriter, r *http.Request) {
+	program, ok := h.authorizeProgram(w, r)
+	if !ok {
+		return
+	}
+	authorID, _ := middleware.UserIDFromContext(r.Context())
+
+	r.Body = http.MaxBytesReader(w, r.Body, h.maxUploadSize)
+	if err := r.ParseMultipartForm(h.maxUploadSize); err != nil {
+		writeError(w, http.StatusRequestEntityTooLarge, "This file is too large", CodeUploadTooLarge)
+		return
+	}
+
+	file, header, err := r.FormFile("file")
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "Please attach a spreadsheet in the \"file\" field", CodeInvalidRequestBody)
+		return
+	}
+	defer file.Close()
+
+	data, err := io.ReadAll(file)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "This file could not be read", CodeInvalidSpreadsheet)
+		return
+	}
+
+	parsed, err := xlsximport.Parse(data)
+	if errors.Is(err, xlsximport.ErrNoProgramFound) {
+		writeError(w, http.StatusBadRequest,
+			"No training day was found in this spreadsheet. Each day needs an \"Exercice | Reps | RPE | Percentage | Load\" header row.",
+			CodeNoProgramInFile)
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error(), CodeInvalidSpreadsheet)
+		return
+	}
+
+	catalog, created, err := h.resolveExercises(r.Context(), parsed, authorID)
+	if err != nil {
+		writeStoreError(w, err)
+		return
+	}
+
+	stats, err := h.programs.Reimport(r.Context(), program.ID, header.Filename, buildDays(parsed, catalog))
+	if err != nil {
+		writeStoreError(w, err)
+		return
+	}
+
+	updated, err := h.programs.FindByID(r.Context(), program.ID)
+	if err != nil {
+		writeStoreError(w, err)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, reimportResponse{
+		Program:          updated,
+		Changes:          stats,
+		CreatedExercises: created,
+		ReferenceOneRMs:  referenceOneRMs(parsed, catalog),
+		Warnings:         warningsOrEmpty(parsed.Warnings),
+	})
+}
+
 // resolveExercises maps every movement the workbook mentions onto a catalog
 // entry, keyed by the slug the parser produced. Anything the catalog doesn't
 // already know (by slug or alias) is added to it, so a coach never has to

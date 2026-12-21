@@ -283,6 +283,14 @@ const fr = {
       "Envoyez le .xlsx du coach. Deux formats sont reconnus automatiquement : une feuille par semaine, chaque séance commençant par une ligne d'en-tête « Exercice | Reps | RPE | Percentage | Load » ; ou une feuille par bloc, avec un en-tête « EXERCICES | SÉRIES/REPS | RPE » et une colonne W1..Wn par semaine. Les charges calculées dans le fichier sont ignorées : elles sont toujours recalculées à partir des maxima de chaque athlète.",
     importing: "Import en cours...",
     imported: "Programme importé : {{weeks}} semaines, {{days}} séances, {{sets}} séries.",
+    reimport: "Mettre à jour depuis un fichier",
+    reimportHelp:
+      "Ré-importez le tableur modifié. La prescription (séries, reps, RPE) est mise à jour, mais tout ce que les athlètes ont saisi - RPE ressenti, commentaires, vitesse de barre - est conservé. Les séries supprimées du fichier perdent leurs saisies.",
+    reimporting: "Mise à jour...",
+    reimported: "Programme mis à jour.",
+    reimportSummary:
+      "Séances : {{daysUpdated}} mises à jour, {{daysAdded}} ajoutées, {{daysRemoved}} supprimées. Séries : {{setsUpdated}} mises à jour, {{setsAdded}} ajoutées, {{setsRemoved}} supprimées.",
+    reimportLoggedRemoved: "{{count}} série(s) supprimée(s) contenaient des saisies d'athlètes, désormais perdues.",
     createdExercises: "Nouveaux exercices ajoutés au catalogue : {{list}}",
     referenceOneRms: "Ce fichier a été écrit pour ces maxima :",
     useAsMyOneRms: "Utiliser comme mes 1RM",

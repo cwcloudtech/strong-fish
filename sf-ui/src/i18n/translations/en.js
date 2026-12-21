@@ -277,6 +277,14 @@ const en = {
       "Upload the coach's .xlsx. Two layouts are read automatically: one sheet per week, each session starting with an \"Exercice | Reps | RPE | Percentage | Load\" header row; or one sheet per block, with an \"EXERCICES | SÉRIES/REPS | RPE\" header and a W1..Wn column per week. Any weights the file works out itself are ignored - loads are always recomputed from each athlete's own maxes.",
     importing: "Importing...",
     imported: "Program imported: {{weeks}} weeks, {{days}} sessions, {{sets}} sets.",
+    reimport: "Update from file",
+    reimportHelp:
+      "Re-upload the edited spreadsheet. The prescription (sets, reps, RPE) is refreshed, but everything the athletes logged - perceived RPE, comments, bar speed - is kept. Sets you removed from the file lose their logs.",
+    reimporting: "Updating...",
+    reimported: "Program updated.",
+    reimportSummary:
+      "Sessions: {{daysUpdated}} updated, {{daysAdded}} added, {{daysRemoved}} removed. Sets: {{setsUpdated}} updated, {{setsAdded}} added, {{setsRemoved}} removed.",
+    reimportLoggedRemoved: "{{count}} removed set(s) had athlete logs, now lost.",
     createdExercises: "New exercises added to the catalog: {{list}}",
     referenceOneRms: "This file was written for these maxes:",
     useAsMyOneRms: "Use as my 1RMs",

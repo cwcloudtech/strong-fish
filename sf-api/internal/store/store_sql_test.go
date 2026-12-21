@@ -1117,6 +1117,118 @@ func TestSetDayDoneKeepsWhatWasLogged(t *testing.T) {
 	}
 }
 
+// TestReimportKeepsAthleteLogs is the point of re-import: a coach re-uploads a
+// tweaked file and the prescription is refreshed in place, so the perceived RPE
+// and comments the athletes already saved stay attached to the sets they belong
+// to. Matched sets keep their ids (and so their logs); only a set the new file
+// genuinely dropped loses its log, and that loss is counted.
+func TestReimportKeepsAthleteLogs(t *testing.T) {
+	pool := testPool(t)
+	ctx := context.Background()
+	programs := NewProgramStore(pool)
+	exercises := NewExerciseStore(pool)
+	member := seedUser(t, pool, "reimport@example.com")
+
+	squat, err := exercises.FindBySlug(ctx, "squat")
+	if err != nil {
+		t.Fatalf("the seeded catalog has no squat: %v", err)
+	}
+	set := func(pos, reps int, rpe float64) NewSet {
+		r := rpe
+		return NewSet{ExerciseID: squat.ID, Position: pos, Reps: reps, RPE: &r, LoadMode: "rpe"}
+	}
+
+	program, err := programs.Create(ctx, NewProgram{
+		AuthorID: member, Name: "Reimport", Visibility: models.ProgramVisibilityPrivate,
+		Days: []NewDay{{Week: 1, Day: 1, Sets: []NewSet{set(0, 5, 8), set(1, 5, 8)}}},
+	})
+	if err != nil {
+		t.Fatalf("creating the program: %v", err)
+	}
+	t.Cleanup(func() { _ = programs.Delete(context.Background(), program.ID) })
+
+	days, err := programs.ListDays(ctx, program.ID)
+	if err != nil || len(days) != 1 {
+		t.Fatalf("listing days: %v (%d days)", err, len(days))
+	}
+	original, err := programs.ListSetsForDay(ctx, days[0].ID)
+	if err != nil || len(original) != 2 {
+		t.Fatalf("listing sets: %v (%d sets)", err, len(original))
+	}
+	set0ID, set1ID := original[0].ID, original[1].ID
+
+	assignment, err := programs.Assign(ctx, program.ID, member, "", "")
+	if err != nil {
+		t.Fatalf("assigning: %v", err)
+	}
+	felt0, felt1 := 9.0, 7.0
+	if _, err := programs.LogSet(ctx, assignment.ID, set0ID, member, SetLogFields{ActualRPE: &felt0, Comment: "heavier than it looked", Done: true}); err != nil {
+		t.Fatalf("logging set 0: %v", err)
+	}
+	if _, err := programs.LogSet(ctx, assignment.ID, set1ID, member, SetLogFields{ActualRPE: &felt1, Comment: "easy", Done: true}); err != nil {
+		t.Fatalf("logging set 1: %v", err)
+	}
+
+	// Re-import A: the coach tweaked the reps and added a third set, and added a
+	// whole second session. The two existing sets are updated in place.
+	statsA, err := programs.Reimport(ctx, program.ID, "block.xlsx", []NewDay{
+		{Week: 1, Day: 1, Sets: []NewSet{set(0, 3, 9), set(1, 8, 6), set(2, 10, 5)}},
+		{Week: 1, Day: 2, Sets: []NewSet{set(0, 5, 8)}},
+	})
+	if err != nil {
+		t.Fatalf("re-import A: %v", err)
+	}
+	if statsA != (ReimportStats{DaysAdded: 1, DaysUpdated: 1, SetsAdded: 2, SetsUpdated: 2}) {
+		t.Errorf("re-import A stats = %+v", statsA)
+	}
+
+	// The two existing sets kept their ids, so their logs are still attached.
+	afterA, err := programs.ListSetsForDay(ctx, days[0].ID)
+	if err != nil || len(afterA) != 3 {
+		t.Fatalf("day 1 after A: %v (%d sets)", err, len(afterA))
+	}
+	if afterA[0].ID != set0ID || afterA[1].ID != set1ID {
+		t.Errorf("a matched set was recreated instead of updated: %s/%s want %s/%s",
+			afterA[0].ID, afterA[1].ID, set0ID, set1ID)
+	}
+	if afterA[0].Reps != 3 || afterA[1].Reps != 8 {
+		t.Errorf("the prescription was not refreshed: reps %d/%d want 3/8", afterA[0].Reps, afterA[1].Reps)
+	}
+	logs, err := programs.ListLogsForAssignment(ctx, assignment.ID)
+	if err != nil {
+		t.Fatalf("logs after A: %v", err)
+	}
+	if l := logs[set0ID]; l.ActualRPE == nil || *l.ActualRPE != felt0 || l.Comment != "heavier than it looked" {
+		t.Errorf("set 0 log was lost or changed by the re-import: %+v", l)
+	}
+	if l := logs[set1ID]; l.ActualRPE == nil || *l.ActualRPE != felt1 {
+		t.Errorf("set 1 log was lost by the re-import: %+v", l)
+	}
+
+	// Re-import B: the coach cut session 1 down to a single set and dropped
+	// session 2. The dropped logged set is counted, and set 0's log - two
+	// re-imports old now - still survives.
+	statsB, err := programs.Reimport(ctx, program.ID, "block.xlsx", []NewDay{
+		{Week: 1, Day: 1, Sets: []NewSet{set(0, 2, 10)}},
+	})
+	if err != nil {
+		t.Fatalf("re-import B: %v", err)
+	}
+	if statsB != (ReimportStats{DaysUpdated: 1, DaysRemoved: 1, SetsUpdated: 1, SetsRemoved: 3, LoggedSetsRemoved: 1}) {
+		t.Errorf("re-import B stats = %+v", statsB)
+	}
+	logs, err = programs.ListLogsForAssignment(ctx, assignment.ID)
+	if err != nil {
+		t.Fatalf("logs after B: %v", err)
+	}
+	if l := logs[set0ID]; l.ActualRPE == nil || *l.ActualRPE != felt0 {
+		t.Errorf("set 0 log did not survive two re-imports: %+v", l)
+	}
+	if _, ok := logs[set1ID]; ok {
+		t.Error("set 1 was removed, so its log should be gone")
+	}
+}
+
 // TestLogSetKeepsVBTAcrossEdits pins the one thing a plain `data = $4` upsert
 // gets wrong: a set logged from a bar-speed recording carries a VBT summary, and
 // editing that set afterwards - adding a comment, correcting the reps - re-sends

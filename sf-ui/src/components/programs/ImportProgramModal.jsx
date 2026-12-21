@@ -15,8 +15,12 @@ import { useI18n } from "../../i18n/I18nContext";
  * off, what a clobbered day title should have said), so the coach is shown what
  * was created and what was guessed rather than being left to discover it later.
  */
-export default function ImportProgramModal({ club, onClose, onImported }) {
+export default function ImportProgramModal({ club, program, onClose, onImported }) {
   const { t, locale } = useI18n();
+  // With a program, this re-imports a tweaked file into it: the prescription is
+  // refreshed while the athletes' logs are kept (see programsApi.reimportFile).
+  const reimport = Boolean(program);
+  const clubId = reimport ? program.clubId : club?.id;
   const [file, setFile] = useState(null);
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
@@ -29,7 +33,11 @@ export default function ImportProgramModal({ club, onClose, onImported }) {
     setBusy(true);
     setError(null);
     try {
-      setResult(await programsApi.importFile(club.id, file, name, description));
+      setResult(
+        reimport
+          ? await programsApi.reimportFile(clubId, program.id, file)
+          : await programsApi.importFile(club.id, file, name, description),
+      );
     } catch (err) {
       setError(err);
     } finally {
@@ -49,7 +57,7 @@ export default function ImportProgramModal({ club, onClose, onImported }) {
   if (result) {
     return (
       <Modal
-        title={t("programs.import")}
+        title={reimport ? t("programs.reimport") : t("programs.import")}
         onClose={onImported}
         wide
         actions={
@@ -58,13 +66,34 @@ export default function ImportProgramModal({ club, onClose, onImported }) {
           </button>
         }
       >
-        <div className="sf-notice">
-          {t("programs.imported", {
-            weeks: result.program.weeks,
-            days: result.program.dayCount,
-            sets: result.program.setCount,
-          })}
-        </div>
+        {reimport ? (
+          <>
+            <div className="sf-notice">{t("programs.reimported")}</div>
+            <p className="sf-muted" style={{ marginTop: "0.4rem" }}>
+              {t("programs.reimportSummary", {
+                daysUpdated: result.changes.daysUpdated,
+                daysAdded: result.changes.daysAdded,
+                daysRemoved: result.changes.daysRemoved,
+                setsUpdated: result.changes.setsUpdated,
+                setsAdded: result.changes.setsAdded,
+                setsRemoved: result.changes.setsRemoved,
+              })}
+            </p>
+            {result.changes.loggedSetsRemoved > 0 ? (
+              <div className="sf-notice sf-notice-warning" style={{ marginTop: "0.6rem" }}>
+                {t("programs.reimportLoggedRemoved", { count: result.changes.loggedSetsRemoved })}
+              </div>
+            ) : null}
+          </>
+        ) : (
+          <div className="sf-notice">
+            {t("programs.imported", {
+              weeks: result.program.weeks,
+              days: result.program.dayCount,
+              sets: result.program.setCount,
+            })}
+          </div>
+        )}
 
         {result.createdExercises?.length > 0 ? (
           <p className="sf-muted">
@@ -101,7 +130,7 @@ export default function ImportProgramModal({ club, onClose, onImported }) {
 
   return (
     <Modal
-      title={t("programs.import")}
+      title={reimport ? t("programs.reimport") : t("programs.import")}
       onClose={onClose}
       actions={
         <>
@@ -109,12 +138,18 @@ export default function ImportProgramModal({ club, onClose, onImported }) {
             {t("common.cancel")}
           </button>
           <button className="sf-button" onClick={submit} disabled={busy || !file}>
-            {busy ? t("programs.importing") : t("programs.import")}
+            {busy
+              ? reimport
+                ? t("programs.reimporting")
+                : t("programs.importing")
+              : reimport
+                ? t("programs.reimport")
+                : t("programs.import")}
           </button>
         </>
       }
     >
-      <p className="sf-muted">{t("programs.importHelp")}</p>
+      <p className="sf-muted">{reimport ? t("programs.reimportHelp") : t("programs.importHelp")}</p>
 
       <div className="sf-field">
         <input
@@ -124,18 +159,28 @@ export default function ImportProgramModal({ club, onClose, onImported }) {
           onChange={(event) => setFile(event.target.files?.[0] || null)}
         />
       </div>
-      <div className="sf-field">
-        <label className="sf-label">
-          {t("programs.programName")} <span className="sf-muted">({t("common.optional")})</span>
-        </label>
-        <input className="sf-input" value={name} onChange={(event) => setName(event.target.value)} />
-      </div>
-      <div className="sf-field">
-        <label className="sf-label">
-          {t("clubs.description")} <span className="sf-muted">({t("common.optional")})</span>
-        </label>
-        <textarea className="sf-textarea" value={description} onChange={(event) => setDescription(event.target.value)} />
-      </div>
+      {/* A re-import keeps the program's name and description; only the
+          prescription is read from the file. */}
+      {!reimport ? (
+        <>
+          <div className="sf-field">
+            <label className="sf-label">
+              {t("programs.programName")} <span className="sf-muted">({t("common.optional")})</span>
+            </label>
+            <input className="sf-input" value={name} onChange={(event) => setName(event.target.value)} />
+          </div>
+          <div className="sf-field">
+            <label className="sf-label">
+              {t("clubs.description")} <span className="sf-muted">({t("common.optional")})</span>
+            </label>
+            <textarea
+              className="sf-textarea"
+              value={description}
+              onChange={(event) => setDescription(event.target.value)}
+            />
+          </div>
+        </>
+      ) : null}
 
       <ErrorMessage error={error} />
     </Modal>

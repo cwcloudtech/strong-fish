@@ -197,6 +197,14 @@ export const programs = {
     if (description) form.append("description", description);
     return body(client.post(`${programsBase(clubId)}/import`, form));
   },
+  // Re-reads a tweaked spreadsheet into an existing program: the prescription
+  // is refreshed in place while the athletes' logs (perceived RPE, comments,
+  // bar speed) are kept. Returns the updated program plus a `changes` summary.
+  reimportFile: (clubId, programId, file) => {
+    const form = new FormData();
+    form.append("file", file);
+    return body(client.post(`${programsBase(clubId)}/${programId}/reimport`, form));
+  },
   // Duplicates the program into another club, or into the caller's own
   // library with a blank clubId. `move` transfers it instead.
   copy: (clubId, programId, payload) =>

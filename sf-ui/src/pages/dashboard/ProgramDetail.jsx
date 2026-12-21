@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { toast } from "react-toastify";
-import { FiCopy, FiEdit2, FiEdit3, FiGlobe, FiLock, FiPlus, FiTrash2 } from "react-icons/fi";
+import { FiCopy, FiEdit2, FiEdit3, FiGlobe, FiLock, FiPlus, FiTrash2, FiUploadCloud } from "react-icons/fi";
 
 import toastOptions from "../../utils/toastOptions";
 import { clubs as clubsApi, programs as programsApi } from "../../api/services";
 import Modal, { ConfirmModal } from "../../components/common/Modal";
 import SessionEditor, { SessionFormModal } from "../../components/programs/SessionEditor";
+import ImportProgramModal from "../../components/programs/ImportProgramModal";
 import SessionDay from "../../components/training/SessionDay";
 import { EmptyState, ErrorMessage, Spinner } from "../../components/common/Feedback";
 import { useAuth } from "../../context/AuthContext";
@@ -84,6 +85,7 @@ export default function ProgramDetail() {
   const [exporting, setExporting] = useState(false);
   const [copying, setCopying] = useState(false);
   const [renaming, setRenaming] = useState(false);
+  const [reimporting, setReimporting] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -247,6 +249,11 @@ export default function ProgramDetail() {
             </button>
             <button className="sf-button" onClick={() => setAssigning(true)}>
               {t("programs.assign")}
+            </button>
+            {/* Re-upload a tweaked spreadsheet: refreshes the prescription in
+                place, keeps every athlete's logged RPE and comments. */}
+            <button className="sf-button sf-button-secondary" onClick={() => setReimporting(true)}>
+              <FiUploadCloud /> {t("programs.reimport")}
             </button>
             <button className="sf-button sf-button-danger" onClick={() => setConfirmDelete(true)}>
               {t("common.delete")}
@@ -447,6 +454,17 @@ export default function ProgramDetail() {
             await load();
           }}
           save={(payload) => programsApi.update(clubId, programId, payload)}
+        />
+      ) : null}
+
+      {reimporting ? (
+        <ImportProgramModal
+          program={program}
+          onClose={() => setReimporting(false)}
+          onImported={() => {
+            setReimporting(false);
+            load();
+          }}
         />
       ) : null}
 

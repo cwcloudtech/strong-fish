@@ -193,6 +193,242 @@ func (s *ProgramStore) Create(ctx context.Context, p NewProgram) (models.Program
 	return s.FindByID(ctx, programID)
 }
 
+// ReimportStats reports what re-importing a tweaked file changed, so a coach can
+// confirm it refreshed the prescription - and see the one case where it had to
+// discard saved data: a logged set the new file removed.
+type ReimportStats struct {
+	DaysAdded   int `json:"daysAdded"`
+	DaysUpdated int `json:"daysUpdated"`
+	DaysRemoved int `json:"daysRemoved"`
+	SetsAdded   int `json:"setsAdded"`
+	SetsUpdated int `json:"setsUpdated"`
+	SetsRemoved int `json:"setsRemoved"`
+	// LoggedSetsRemoved is how many of the removed sets an athlete had already
+	// logged against - the only data a re-import discards, counted out loud
+	// rather than lost silently.
+	LoggedSetsRemoved int `json:"loggedSetsRemoved"`
+}
+
+// Reimport reconciles an existing program's sessions with a freshly parsed file,
+// overwriting the prescription while keeping everything the athletes logged.
+//
+// The point is to let a coach re-upload a block they tweaked - new reps, a
+// weekly RPE progression - without resetting the perceived RPE, comments and bar
+// speed their athletes already saved. set_logs reference a program_set by id and
+// session_feedback references a program_day by id (both ON DELETE CASCADE), so
+// matched rows are updated in place and keep their ids; only rows the new file
+// genuinely dropped are deleted.
+//
+// Days are matched by (week, day): a session the new file no longer has is
+// removed, one it adds is inserted. Within a matched day, sets are matched by
+// order - the nth prescribed set stays the nth, so the log saved against it
+// stays with it - with extras removed and new ones appended. One transaction, so
+// a failure leaves the program exactly as it was.
+func (s *ProgramStore) Reimport(ctx context.Context, programID, sourceFileName string, days []NewDay) (ReimportStats, error) {
+	var stats ReimportStats
+
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return stats, err
+	}
+	defer tx.Rollback(ctx)
+
+	type dayKey struct{ week, day int }
+	type existingDay struct {
+		id        string
+		week, day int
+	}
+
+	rows, err := tx.Query(ctx, `
+		SELECT id, coalesce((data->>'week')::int, 0), coalesce((data->>'day')::int, 0)
+		FROM program_days WHERE program_id = $1
+		ORDER BY (data->>'week')::int, (data->>'day')::int, (data->>'position')::int
+	`, programID)
+	if err != nil {
+		return stats, err
+	}
+	var allExisting []existingDay
+	for rows.Next() {
+		var ed existingDay
+		if err := rows.Scan(&ed.id, &ed.week, &ed.day); err != nil {
+			rows.Close()
+			return stats, err
+		}
+		allExisting = append(allExisting, ed)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return stats, err
+	}
+
+	// A session is matched by (week, day). Several existing sessions can share a
+	// key (a coach duplicated one); the first is the match target, and the rest
+	// are left untouched rather than silently removed.
+	matchTarget := map[dayKey]string{}
+	for _, ed := range allExisting {
+		k := dayKey{ed.week, ed.day}
+		if _, seen := matchTarget[k]; !seen {
+			matchTarget[k] = ed.id
+		}
+	}
+	// The keys the new file carries, so a session it dropped can be told from
+	// one it merely reordered.
+	presentKeys := map[dayKey]bool{}
+	for _, d := range days {
+		presentKeys[dayKey{d.Week, d.Day}] = true
+	}
+
+	for _, day := range days {
+		k := dayKey{day.Week, day.Day}
+		dayJSON, err := json.Marshal(dayData{Week: day.Week, Day: day.Day, Title: day.Title, Position: day.Position})
+		if err != nil {
+			return stats, err
+		}
+
+		dayID, matched := matchTarget[k]
+		if matched {
+			if _, err := tx.Exec(ctx, `
+				UPDATE program_days SET data = data || $2::jsonb, updated_at = now() WHERE id = $1
+			`, dayID, dayJSON); err != nil {
+				return stats, err
+			}
+			stats.DaysUpdated++
+			// Consumed: a second new session with the same key would insert.
+			delete(matchTarget, k)
+		} else {
+			if err := tx.QueryRow(ctx, `
+				INSERT INTO program_days (program_id, data) VALUES ($1, $2) RETURNING id
+			`, programID, dayJSON).Scan(&dayID); err != nil {
+				return stats, err
+			}
+			stats.DaysAdded++
+		}
+
+		// Existing sets of this day, in prescription order, so the nth keeps the
+		// log saved against the nth.
+		var existingSetIDs []string
+		if matched {
+			ids, err := daySetIDs(ctx, tx, dayID)
+			if err != nil {
+				return stats, err
+			}
+			existingSetIDs = ids
+		}
+
+		for i, set := range day.Sets {
+			setJSON, err := json.Marshal(setData{
+				Position: set.Position, Reps: set.Reps, RPE: set.RPE, Percentage: set.Percentage,
+				AbsoluteLoad: set.AbsoluteLoad, LoadMode: set.LoadMode, Part: set.Part, Notes: set.Notes,
+			})
+			if err != nil {
+				return stats, err
+			}
+			if i < len(existingSetIDs) {
+				if _, err := tx.Exec(ctx, `
+					UPDATE program_sets SET exercise_id = $2, data = $3, updated_at = now() WHERE id = $1
+				`, existingSetIDs[i], set.ExerciseID, setJSON); err != nil {
+					return stats, err
+				}
+				stats.SetsUpdated++
+			} else {
+				if _, err := tx.Exec(ctx, `
+					INSERT INTO program_sets (program_id, day_id, exercise_id, data) VALUES ($1, $2, $3, $4)
+				`, programID, dayID, set.ExerciseID, setJSON); err != nil {
+					return stats, err
+				}
+				stats.SetsAdded++
+			}
+		}
+
+		// Sets the new file dropped from a session it kept.
+		keep := len(day.Sets)
+		if keep > len(existingSetIDs) {
+			keep = len(existingSetIDs)
+		}
+		if extra := existingSetIDs[keep:]; len(extra) > 0 {
+			logged, err := countLoggedSets(ctx, tx, extra)
+			if err != nil {
+				return stats, err
+			}
+			if _, err := tx.Exec(ctx, `DELETE FROM program_sets WHERE id = ANY($1::uuid[])`, extra); err != nil {
+				return stats, err
+			}
+			stats.SetsRemoved += len(extra)
+			stats.LoggedSetsRemoved += logged
+		}
+	}
+
+	// Sessions the new file no longer has at all: removed, their sets, logs and
+	// feedback going by cascade. A key still present but held by a duplicate
+	// session is kept.
+	for _, ed := range allExisting {
+		if presentKeys[dayKey{ed.week, ed.day}] {
+			continue
+		}
+		setIDs, err := daySetIDs(ctx, tx, ed.id)
+		if err != nil {
+			return stats, err
+		}
+		logged, err := countLoggedSets(ctx, tx, setIDs)
+		if err != nil {
+			return stats, err
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM program_days WHERE id = $1`, ed.id); err != nil {
+			return stats, err
+		}
+		stats.DaysRemoved++
+		stats.SetsRemoved += len(setIDs)
+		stats.LoggedSetsRemoved += logged
+	}
+
+	if _, err := tx.Exec(ctx, `
+		UPDATE programs SET data = data || jsonb_build_object('sourceFileName', $2::text), updated_at = now()
+		WHERE id = $1
+	`, programID, sourceFileName); err != nil {
+		return stats, err
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return stats, err
+	}
+	return stats, nil
+}
+
+// daySetIDs lists a session's set ids, in prescription order.
+func daySetIDs(ctx context.Context, tx pgx.Tx, dayID string) ([]string, error) {
+	rows, err := tx.Query(ctx, `
+		SELECT id FROM program_sets WHERE day_id = $1 ORDER BY (data->>'position')::int, created_at
+	`, dayID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
+// countLoggedSets counts how many of the given sets an athlete has logged
+// against, so a re-import that removes them can report the data it discards.
+func countLoggedSets(ctx context.Context, tx pgx.Tx, setIDs []string) (int, error) {
+	if len(setIDs) == 0 {
+		return 0, nil
+	}
+	var n int
+	if err := tx.QueryRow(ctx, `
+		SELECT count(DISTINCT set_id) FROM set_logs WHERE set_id = ANY($1::uuid[])
+	`, setIDs).Scan(&n); err != nil {
+		return 0, err
+	}
+	return n, nil
+}
+
 func (s *ProgramStore) FindByID(ctx context.Context, id string) (models.Program, error) {
 	return scanProgram(s.pool.QueryRow(ctx, programSelect+` WHERE p.id = $1`, id))
 }
