@@ -356,6 +356,10 @@ const ar = {
     done: "انتهيت من التعديل",
     buildMode: "تعديل البرنامج",
   },
+  media: {
+    video: "فيديو",
+    playVideo: "تشغيل الفيديو",
+  },
   session: {
     aiFeedbackAgain: "تحليل آخر",
     aiFeedback: "تحليل الذكاء الاصطناعي",

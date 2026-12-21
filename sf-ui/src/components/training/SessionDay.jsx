@@ -6,6 +6,7 @@ import SetLogForm from "./SetLogForm";
 import AskButton from "../ai/AskButton";
 import longDate from "../../utils/longDate";
 import { ConfirmModal } from "../common/Modal";
+import LinkifiedText from "../common/LinkifiedText";
 import Select from "../common/Select";
 import { formatReps } from "../../utils/setFormat";
 import { useI18n } from "../../i18n/I18nContext";
@@ -314,7 +315,14 @@ export default function SessionDay({
                     {(set.log?.comment || set.log?.e1rm) && !isLogging ? (
                       <tr className="sf-set-log-row">
                         <td colSpan={editable ? 8 : 6} className="sf-muted">
-                          {set.log.comment ? `“${set.log.comment}”` : null}
+                          {/* A coach often drops a form-check video link in the
+                              comment: keep it clickable, and offer a play button
+                              that opens it in a modal (see LinkifiedText). */}
+                          {set.log.comment ? (
+                            <>
+                              “<LinkifiedText videoInModal text={set.log.comment} />”
+                            </>
+                          ) : null}
                           {set.log.e1rm
                             ? `${set.log.comment ? " · " : ""}${t("session.e1rm")} ${set.log.e1rm} ${t("common.kg")}`
                             : ""}

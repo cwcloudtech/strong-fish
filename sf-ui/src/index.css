@@ -2723,6 +2723,27 @@ a.sf-thread-who:hover strong { color: var(--sf-primary); text-decoration: underl
   text-decoration: underline;
 }
 
+/* A play button sitting right after a video link in a comment: it opens the
+   clip in a modal while the link beside it still opens the source in a new
+   tab. Kept inline and small so it reads as part of the sentence. */
+.sf-inline-play {
+  display: inline-flex;
+  align-items: center;
+  vertical-align: text-bottom;
+  margin-left: 0.25rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--sf-primary-dark);
+  cursor: pointer;
+  line-height: 1;
+  font-size: 1.05em;
+}
+
+.sf-inline-play:hover {
+  color: var(--sf-primary);
+}
+
 /* A switch beside its label, on one line - the shape cwclock's calendar uses
    for "all day". Not .sf-field, which stacks label above control. */
 .sf-switch-field {

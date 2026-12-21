@@ -96,6 +96,27 @@ export function detectMedia(rawUrl) {
     };
   }
 
+  // Instagram posts, reels and IGTV. The embed endpoint is the same URL with
+  // "/embed" appended; "reels" (plural, the grid route) embeds as "reel".
+  if (host === "instagram.com" || host === "instagr.am") {
+    const parts = url.pathname.split("/").filter(Boolean);
+    const typeIndex = parts.findIndex((part) => ["p", "reel", "reels", "tv"].includes(part));
+    if (typeIndex >= 0 && parts[typeIndex + 1]) {
+      const type = parts[typeIndex] === "reels" ? "reel" : parts[typeIndex];
+      return { kind: "instagram", embedUrl: `https://www.instagram.com/${type}/${parts[typeIndex + 1]}/embed` };
+    }
+  }
+
+  // TikTok. Only a full /@user/video/{id} link carries the numeric id the embed
+  // needs; a vm./vt. short link redirects to it and can't be resolved in the
+  // browser, so it falls through to a link-out card.
+  if (host === "tiktok.com" || host === "m.tiktok.com") {
+    const parts = url.pathname.split("/").filter(Boolean);
+    const videoIndex = parts.indexOf("video");
+    const id = videoIndex >= 0 ? parts[videoIndex + 1] : undefined;
+    if (id && /^\d+$/.test(id)) return { kind: "tiktok", embedUrl: `https://www.tiktok.com/embed/v2/${id}` };
+  }
+
   // A Drive file shared by link. Its direct-download URL serves an
   // interstitial for anything but a small file, which a <video> tag cannot get
   // past, so the /preview player is what gets framed - and a plain
@@ -132,7 +153,22 @@ export function detectMedia(rawUrl) {
 
 // The kinds rendered as a framed iframe. A "file" is a video too, but it plays
 // in a native <video> element rather than in somebody else's player.
-const VIDEO_KINDS = ["youtube", "vimeo", "dailymotion", "facebook", "drive"];
+const VIDEO_KINDS = ["youtube", "vimeo", "dailymotion", "facebook", "instagram", "tiktok", "drive"];
+
+// The kinds that are a video of some sort, hosted or a direct file: what a
+// caller means by "is this link a video?" when it wants to offer a play button
+// rather than embed it inline. Images, audio and link-out cards are not videos.
+const PLAYABLE_VIDEO_KINDS = [...VIDEO_KINDS, "file"];
+
+/**
+ * Whether a raw URL points at a video this player can actually play - a hosted
+ * provider (YouTube, Vimeo, Dailymotion, Facebook, Instagram, TikTok, Drive) or
+ * a direct video file. Used to decide whether to offer a play button next to a
+ * link; the player itself still re-detects the kind from the URL.
+ */
+export function isEmbeddableVideo(rawUrl) {
+  return PLAYABLE_VIDEO_KINDS.includes(detectMedia(rawUrl).kind);
+}
 
 const STYLE = `
   :host { display: block; }

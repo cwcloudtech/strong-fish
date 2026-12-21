@@ -352,6 +352,10 @@ const fr = {
     done: "Terminer",
     buildMode: "Modifier le programme",
   },
+  media: {
+    video: "Vidéo",
+    playVideo: "Lire la vidéo",
+  },
   session: {
     aiFeedbackAgain: "Une autre analyse",
     aiFeedback: "Analyse de l'IA",

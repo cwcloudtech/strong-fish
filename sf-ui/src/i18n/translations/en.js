@@ -347,6 +347,10 @@ const en = {
     done: "Done editing",
     buildMode: "Edit program",
   },
+  media: {
+    video: "Video",
+    playVideo: "Play video",
+  },
   session: {
     aiFeedbackAgain: "Another reading",
     aiFeedback: "AI feedback",

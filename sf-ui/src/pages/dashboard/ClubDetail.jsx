@@ -8,6 +8,7 @@ import { auth, clubs as clubsApi, invitations as invitationsApi, programs as pro
 import { ClubFormModal } from "./Clubs";
 import ImportProgramModal from "../../components/programs/ImportProgramModal";
 import Avatar from "../../components/common/Avatar";
+import LinkifiedText from "../../components/common/LinkifiedText";
 import Modal, { ConfirmModal } from "../../components/common/Modal";
 import PostCard from "../../components/feed/PostCard";
 import PostComposer from "../../components/feed/PostComposer";
@@ -526,7 +527,7 @@ function FeedbackTab({ club, locale }) {
                   {item.prescribedRpe ?? "—"} → <strong>{item.actualRpe ?? "—"}</strong>
                 </td>
                 <td className="sf-table-num">{item.actualLoad ? `${item.actualLoad} ${t("common.kg")}` : "—"}</td>
-                <td>{item.comment || "—"}</td>
+                <td>{item.comment ? <LinkifiedText videoInModal text={item.comment} /> : "—"}</td>
               </tr>
             ))}
           </tbody>

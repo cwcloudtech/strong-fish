@@ -1,4 +1,10 @@
-import React from "react";
+import React, { useState } from "react";
+import { FiPlayCircle } from "react-icons/fi";
+
+import Modal from "./Modal";
+import MediaLink from "./MediaLink";
+import { isEmbeddableVideo } from "../../webcomponents/MediaPlayer";
+import { useI18n } from "../../i18n/I18nContext";
 
 /**
  * Any http(s) run up to the next whitespace. Deliberately greedy: a URL with
@@ -32,8 +38,16 @@ function splitTrailing(url) {
  *
  * `rel="noopener noreferrer"` because the target is a stranger's URL: without
  * it the opened page gets a handle on this one through window.opener.
+ *
+ * With `videoInModal`, a link that points at a recognised video (YouTube,
+ * Vimeo, Dailymotion, Facebook, Instagram, TikTok, Drive, or a direct file)
+ * also gets a play button beside it that opens the video in a modal - used in
+ * the compact places, like a set's comment, where embedding every clip inline
+ * would be too much. The link itself stays clickable either way.
  */
-export default function LinkifiedText({ text, className }) {
+export default function LinkifiedText({ text, className, videoInModal = false }) {
+  const { t } = useI18n();
+  const [videoUrl, setVideoUrl] = useState(null);
   const content = String(text ?? "");
 
   return (
@@ -43,15 +57,33 @@ export default function LinkifiedText({ text, className }) {
           return <React.Fragment key={index}>{part}</React.Fragment>;
         }
         const [href, trailing] = splitTrailing(part);
+        const playable = videoInModal && isEmbeddableVideo(href);
         return (
           <React.Fragment key={index}>
             <a href={href} target="_blank" rel="noopener noreferrer" className={className || "sf-inline-link"}>
               {href}
             </a>
+            {playable ? (
+              <button
+                type="button"
+                className="sf-inline-play"
+                onClick={() => setVideoUrl(href)}
+                aria-label={t("media.playVideo")}
+                title={t("media.playVideo")}
+              >
+                <FiPlayCircle />
+              </button>
+            ) : null}
             {trailing}
           </React.Fragment>
         );
       })}
+
+      {videoUrl ? (
+        <Modal title={t("media.video")} onClose={() => setVideoUrl(null)} wide>
+          <MediaLink url={videoUrl} />
+        </Modal>
+      ) : null}
     </>
   );
 }
