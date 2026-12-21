@@ -350,6 +350,7 @@ const en = {
   media: {
     video: "Video",
     playVideo: "Play video",
+    unavailable: "This video can't be played.",
   },
   session: {
     aiFeedbackAgain: "Another reading",

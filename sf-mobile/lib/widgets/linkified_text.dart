@@ -8,8 +8,9 @@ import 'media_player.dart';
 /// frontend linkifies with, so a post reads the same on both.
 final _urlPattern = RegExp(r'https?://[^\s]+');
 
-/// Punctuation that ends a sentence rather than a URL.
-const _trailing = '.,;:!?)]}"\'';
+/// Punctuation, straight and curly, that ends a sentence rather than a URL - so
+/// a URL wrapped in "…" has the closing quote kept out of the target.
+const _trailing = '.,;:!?)]}"\'”’»«';
 
 /// Renders [text] with any http(s) URL turned into a tappable link.
 ///
@@ -19,11 +20,28 @@ const _trailing = '.,;:!?)]}"\'';
 ///
 /// Trailing punctuation is kept out of the target, so "see https://x.com."
 /// doesn't try to open a URL ending in a period.
+///
+/// With [openVideoInScreen] (and a [baseUrl]), a link to a recognised video
+/// also gets a play button beside it that opens the clip on its own screen -
+/// the mobile counterpart of the web player-in-a-modal. The link stays tappable
+/// either way. Off by default: the feed embeds videos inline, so only the
+/// compact places, like a set's comment, turn it on.
 class LinkifiedText extends StatefulWidget {
   final String text;
   final TextStyle? style;
+  final bool openVideoInScreen;
 
-  const LinkifiedText(this.text, {super.key, this.style});
+  /// Where a framed embed claims to be served from - the app's own frontend.
+  /// Required when [openVideoInScreen] is set.
+  final String? baseUrl;
+
+  const LinkifiedText(
+    this.text, {
+    super.key,
+    this.style,
+    this.openVideoInScreen = false,
+    this.baseUrl,
+  });
 
   @override
   State<LinkifiedText> createState() => _LinkifiedTextState();
@@ -88,6 +106,20 @@ class _LinkifiedTextState extends State<LinkifiedText> {
         style: TextStyle(color: colors.primary),
         recognizer: recognizer,
       ));
+      if (widget.openVideoInScreen && widget.baseUrl != null && isEmbeddableVideo(target)) {
+        spans.add(WidgetSpan(
+          alignment: PlaceholderAlignment.middle,
+          child: GestureDetector(
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute(builder: (_) => VideoScreen(url: target, baseUrl: widget.baseUrl!)),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 3),
+              child: Icon(Icons.play_circle_outline, size: 20, color: colors.primary),
+            ),
+          ),
+        ));
+      }
       if (tail.isNotEmpty) spans.add(TextSpan(text: tail));
       start = match.end;
     }

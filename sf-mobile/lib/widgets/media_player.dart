@@ -13,7 +13,7 @@ import '../theme.dart';
 /// host, so a post looks the same on a phone as it does in a browser. The two
 /// have to agree: it is the same link, and a reader switching devices should
 /// not find one of them showing a player and the other a bare URL.
-enum MediaKind { youtube, vimeo, dailymotion, facebook, drive, file, audio, image, link }
+enum MediaKind { youtube, vimeo, dailymotion, facebook, instagram, tiktok, drive, file, audio, image, link }
 
 class DetectedMedia {
   final MediaKind kind;
@@ -31,8 +31,21 @@ const Set<MediaKind> _framedKinds = {
   MediaKind.vimeo,
   MediaKind.dailymotion,
   MediaKind.facebook,
+  MediaKind.instagram,
+  MediaKind.tiktok,
   MediaKind.drive,
 };
+
+/// The kinds that are a video of some sort - a hosted provider or a direct
+/// file. What a caller means by "is this link a video?" when it wants to offer
+/// a play button rather than embed it inline. Images, audio and plain links are
+/// not videos.
+const Set<MediaKind> _playableVideoKinds = {..._framedKinds, MediaKind.file};
+
+/// Whether [rawUrl] points at a video this player can actually play. Mirrors
+/// sf-ui's `isEmbeddableVideo`, so a set comment offers the play button on the
+/// same links in both.
+bool isEmbeddableVideo(String rawUrl) => _playableVideoKinds.contains(detectMedia(rawUrl).kind);
 
 final RegExp _imagePattern =
     RegExp(r'\.(png|jpe?g|gif|webp|svg|bmp|avif)(\?.*)?$', caseSensitive: false);
@@ -118,6 +131,27 @@ DetectedMedia detectMedia(String rawUrl) {
     );
   }
 
+  // Instagram posts, reels and IGTV. The embed is the same URL with "/embed"
+  // appended; "reels" (plural, the grid route) embeds as "reel".
+  if (host == 'instagram.com' || host == 'instagr.am') {
+    final index = parts.indexWhere((p) => p == 'p' || p == 'reel' || p == 'reels' || p == 'tv');
+    if (index >= 0 && index + 1 < parts.length) {
+      final type = parts[index] == 'reels' ? 'reel' : parts[index];
+      return DetectedMedia(MediaKind.instagram, 'https://www.instagram.com/$type/${parts[index + 1]}/embed');
+    }
+  }
+
+  // TikTok. Only a full /@user/video/{id} link carries the numeric id the embed
+  // needs; a vm./vt. short link redirects to it and can't be resolved here, so
+  // it falls through to a link card.
+  if (host == 'tiktok.com' || host == 'm.tiktok.com') {
+    final index = parts.indexOf('video');
+    final id = (index >= 0 && index + 1 < parts.length) ? parts[index + 1] : null;
+    if (id != null && RegExp(r'^\d+$').hasMatch(id)) {
+      return DetectedMedia(MediaKind.tiktok, 'https://www.tiktok.com/embed/v2/$id');
+    }
+  }
+
   // A Drive file shared by link. Its direct-download URL serves an interstitial
   // for anything but a small file, which no player can get past, so the
   // /preview player is what gets framed.
@@ -148,6 +182,10 @@ String _providerLabel(MediaKind kind) {
       return 'Dailymotion';
     case MediaKind.facebook:
       return 'Facebook';
+    case MediaKind.instagram:
+      return 'Instagram';
+    case MediaKind.tiktok:
+      return 'TikTok';
     case MediaKind.drive:
       return 'Google Drive';
     default:
@@ -181,6 +219,14 @@ String _frameHtml(String embedUrl) =>
     '<body><div class="frame"><iframe src="${_attribute(embedUrl)}" '
     'allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" '
     'allowfullscreen></iframe></div></body></html>';
+
+/// A bare page that plays an uploaded video file in the phone's own <video>
+/// controls - a direct file has no provider page to frame.
+String _fileHtml(String url) => '<!DOCTYPE html><html><head>'
+    '<meta name="viewport" content="width=device-width, initial-scale=1">'
+    '<style>html,body{margin:0;height:100%;background:#000}'
+    'video{width:100%;height:100%;object-fit:contain}</style></head>'
+    '<body><video src="${_attribute(url)}" controls autoplay playsinline></video></body></html>';
 
 /// Whether this URL is an object served by a StrongFish media proxy -
 /// `.../v1/media/{storage}/{object}`.
@@ -373,19 +419,11 @@ class _MediaPlayerState extends ConsumerState<MediaPlayer> {
   }
 
   void _playFile(String url) {
-    const style = 'html,body{margin:0;height:100%;background:#000}'
-        'video{width:100%;height:100%;object-fit:contain}';
     setState(() {
       _controller = WebViewController()
         ..setJavaScriptMode(JavaScriptMode.unrestricted)
         ..setBackgroundColor(Colors.black)
-        ..loadHtmlString(
-          '<!DOCTYPE html><html><head>'
-          '<meta name="viewport" content="width=device-width, initial-scale=1">'
-          '<style>$style</style></head><body>'
-          '<video src="$url" controls autoplay playsinline></video></body></html>',
-          baseUrl: widget.baseUrl,
-        );
+        ..loadHtmlString(_fileHtml(url), baseUrl: widget.baseUrl);
     });
   }
 }
@@ -523,4 +561,90 @@ class _AudioWebViewState extends State<AudioWebView> {
 
   @override
   Widget build(BuildContext context) => WebViewWidget(controller: _controller);
+}
+
+/// A full screen that plays a single video link - what the play button beside a
+/// set's comment opens.
+///
+/// The web shows the same clip in a modal; on a phone a pushed screen is the
+/// equivalent. It starts playing at once rather than behind a poster, because
+/// the member has already asked for it by tapping the button. A private-bucket
+/// object is signed first, exactly as [MediaPlayer] does inline.
+class VideoScreen extends ConsumerStatefulWidget {
+  final String url;
+
+  /// Where the framed document claims to be served from - the app's own
+  /// frontend, so a provider embed has an origin to report.
+  final String baseUrl;
+
+  const VideoScreen({super.key, required this.url, required this.baseUrl});
+
+  @override
+  ConsumerState<VideoScreen> createState() => _VideoScreenState();
+}
+
+class _VideoScreenState extends ConsumerState<VideoScreen> {
+  WebViewController? _controller;
+  bool _unavailable = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final api = ref.read(apiProvider);
+    var url = widget.url;
+
+    if (isPrivateMedia(url)) {
+      try {
+        final signed = await api.mediaLink(url);
+        if (signed.isNotEmpty) url = signed;
+      } catch (_) {
+        // A link from another instance still plays if it is public; one of our
+        // own that was refused cannot, so there is nothing to show.
+        if (isOwnApiHost(widget.url, api.client.apiUrl)) {
+          if (mounted) setState(() => _unavailable = true);
+          return;
+        }
+      }
+    }
+    if (!mounted) return;
+
+    final media = detectMedia(url);
+    final controller = WebViewController()
+      ..setJavaScriptMode(JavaScriptMode.unrestricted)
+      ..setBackgroundColor(Colors.black);
+    if (_framedKinds.contains(media.kind)) {
+      controller.loadHtmlString(_frameHtml(media.embedUrl), baseUrl: widget.baseUrl);
+    } else if (media.kind == MediaKind.file) {
+      controller.loadHtmlString(_fileHtml(media.embedUrl), baseUrl: widget.baseUrl);
+    } else {
+      // Not a video after all (an image, or a link the detector couldn't place):
+      // just load it, so the screen is never blank.
+      controller.loadRequest(Uri.parse(url));
+    }
+    setState(() => _controller = controller);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = ref.read(tProvider);
+    return Scaffold(
+      backgroundColor: Colors.black,
+      appBar: AppBar(
+        backgroundColor: Colors.black,
+        foregroundColor: Colors.white,
+        title: Text(Uri.tryParse(widget.url)?.host ?? '', overflow: TextOverflow.ellipsis),
+      ),
+      body: Center(
+        child: _unavailable
+            ? Text(t('media.unavailable'), style: const TextStyle(color: Colors.white70))
+            : _controller == null
+                ? const CircularProgressIndicator()
+                : AspectRatio(aspectRatio: 16 / 9, child: WebViewWidget(controller: _controller!)),
+      ),
+    );
+  }
 }

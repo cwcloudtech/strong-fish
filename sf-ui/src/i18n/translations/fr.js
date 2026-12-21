@@ -355,6 +355,7 @@ const fr = {
   media: {
     video: "Vidéo",
     playVideo: "Lire la vidéo",
+    unavailable: "Cette vidéo ne peut pas être lue.",
   },
   session: {
     aiFeedbackAgain: "Une autre analyse",

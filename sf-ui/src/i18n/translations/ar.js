@@ -359,6 +359,7 @@ const ar = {
   media: {
     video: "فيديو",
     playVideo: "تشغيل الفيديو",
+    unavailable: "لا يمكن تشغيل هذا الفيديو.",
   },
   session: {
     aiFeedbackAgain: "تحليل آخر",

@@ -12,6 +12,7 @@ import '../widgets/export_menu.dart';
 import '../widgets/ai_ask_button.dart';
 import '../widgets/long_date.dart';
 import '../widgets/markdown_text.dart';
+import '../widgets/linkified_text.dart';
 import 'record_bar_speed_screen.dart';
 
 /// One assigned program, session by session - the screen a member actually uses
@@ -627,14 +628,30 @@ class _SetTile extends ConsumerWidget {
           // resolved against. Shown here so the member sees it without opening
           // the log.
           if (set.log?.comment.isNotEmpty == true || (set.log?.e1rm ?? 0) > 0)
-            Text(
-              [
-                if (set.log?.comment.isNotEmpty == true) '“${set.log!.comment}”',
-                if ((set.log?.e1rm ?? 0) > 0)
-                  '${t('session.e1rm')} ${_fmt(set.log!.e1rm)} ${t('common.kg')}',
-              ].join(' · '),
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
+            Builder(builder: (context) {
+              final style = Theme.of(context).textTheme.bodySmall;
+              final hasComment = set.log?.comment.isNotEmpty == true;
+              final hasE1rm = (set.log?.e1rm ?? 0) > 0;
+              final e1rm = hasE1rm
+                  ? '${hasComment ? ' · ' : ''}${t('session.e1rm')} ${_fmt(set.log!.e1rm)} ${t('common.kg')}'
+                  : '';
+              if (!hasComment) return Text(e1rm, style: style);
+              // The comment may hold a form-check video link: keep it tappable,
+              // and - web parity - offer a play button that opens it on its own
+              // screen. The e1RM trails on the same line as before.
+              return Wrap(
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  LinkifiedText(
+                    '“${set.log!.comment}”',
+                    style: style,
+                    openVideoInScreen: true,
+                    baseUrl: ref.read(apiProvider).client.apiUrl,
+                  ),
+                  if (hasE1rm) Text(e1rm, style: style),
+                ],
+              );
+            }),
         ],
       ),
       trailing: Row(
