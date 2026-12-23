@@ -60,6 +60,12 @@ func (h *ApiKeyHandler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if models.IsPromptKeyName(p.Description) {
+		writeError(w, http.StatusConflict,
+			"The name "+models.PromptKeyName+" is reserved for the external prompt's key", CodeApiKeyReservedPromptName)
+		return
+	}
+
 	var expiresAt *time.Time
 	if p.ExpiresAt != nil && utils.IsNotBlank(*p.ExpiresAt) {
 		at, err := time.Parse(time.RFC3339, *p.ExpiresAt)

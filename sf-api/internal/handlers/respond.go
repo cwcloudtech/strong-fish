@@ -147,8 +147,12 @@ const (
 	CodeReportReasonRequired = "errors.reportReasonRequired"
 	CodeForbidden            = "errors.forbidden"
 	// API keys, and the CLI/mobile config built from one.
-	CodeApiKeyDescription   = "errors.apiKeyDescription"
-	CodeApiKeyReserved      = "errors.apiKeyReserved"
+	CodeApiKeyDescription = "errors.apiKeyDescription"
+	CodeApiKeyReserved    = "errors.apiKeyReserved"
+	// CodeApiKeyReservedPromptName is a member naming a key like the external prompt's.
+	CodeApiKeyReservedPromptName = "errors.apiKeyReservedPromptName"
+	// CodeSessionRequired is an API key on an endpoint that takes a session only.
+	CodeSessionRequired     = "errors.sessionRequired"
 	CodeInvalidExpiration   = "errors.invalidExpiration"
 	CodeConfigTokenRequired = "errors.configTokenRequired"
 	// Video uploads, and the member's own storage bucket they go to.

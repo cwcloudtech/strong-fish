@@ -86,6 +86,16 @@ Every exchange is kept, so the list on the left is your history rather than this
 - **export** it as a PDF or a picture, to keep or to send on;
 - **delete** it - one at a time, several at once with the checkboxes, or the whole history.
 
+## Using StrongFish from another chat {#external-prompt}
+
+On the **AI coach** screen, **External prompt**, next to _New conversation_, gives the beginning of a prompt, in French or in English depending on the language of the interface (English in Arabic). Copy it, paste it in the chat you like, and write your instructions at the end: that chat can then read your training, and record a session once you have agreed to it. There is no MCP client to configure, and no AI connection to add.
+
+The prompt explains how to call StrongFish's [MCP](https://modelcontextprotocol.io) server, `POST /v1/ai/mcp`, with plain HTTP requests. The chat needs to be able to send some (a terminal, code execution, an HTTP tool...). Otherwise, it gives you the `curl` commands to run and you paste their results.
+
+It holds an [API key](./api.md#api-keys) named `sf-mcp-prompt`, valid for 24 hours. **Each time you open the window, a new key is created and the previous one expires at once**: a chat that still uses it gets a `401`. The key carries all your permissions, so only paste the prompt in a chat you trust. You can revoke it at any time in _API keys_.
+
+The name `sf-mcp-prompt` is reserved: creating an API key with this name returns a `409` (`errors.apiKeyReservedPromptName`).
+
 ## A reading of one session
 
 Open an assigned program, open a session, and the **AI feedback** button sits under its sets.

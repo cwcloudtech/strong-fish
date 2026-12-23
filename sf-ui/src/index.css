@@ -2985,6 +2985,44 @@ a.sf-thread-who:hover strong { color: var(--sf-primary); text-decoration: underl
   color: var(--sf-text, inherit);
 }
 
+/* --- The external prompt's dialog: a prompt to paste in another chat --- */
+.sf-external-prompt-warning {
+  display: flex;
+  gap: 0.6rem;
+}
+.sf-external-prompt-warning > svg {
+  flex-shrink: 0;
+  margin-top: 0.15rem;
+  color: var(--sf-warning);
+}
+.sf-external-prompt {
+  border: 1px solid var(--sf-border);
+  border-radius: var(--sf-radius-sm);
+  overflow: hidden;
+}
+.sf-external-prompt-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.4rem 0.7rem;
+  border-bottom: 1px solid var(--sf-border);
+  color: var(--sf-text-muted);
+  font-size: 0.8rem;
+}
+.sf-external-prompt pre {
+  margin: 0;
+  padding: 0.8rem;
+  max-height: 45vh;
+  overflow-y: auto;
+  background: var(--sf-bg-alt);
+  color: var(--sf-text);
+  font-size: 0.8rem;
+  line-height: 1.5;
+  text-align: left;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 /* --- AI subscription: extra headers datatable (global/ai-instruct-3) ---
    The CWCloud external adapters' headers table, with this app's tokens so it
    reads the same in light and dark mode. */

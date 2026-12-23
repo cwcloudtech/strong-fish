@@ -269,6 +269,8 @@ func main() {
 		WithToolKeys(apiKeyStore, cfg.AIToolKeyTTL).
 		// Labels the built-in MCP server's serverInfo (POST /v1/ai/mcp).
 		WithVersion(cfg.Version).
+		// The prompt to paste in any chat, with its own 24-hour key.
+		WithExternalPrompt(apiKeyStore, cfg.APIBaseURL).
 		// Failed connection tests and saves go to Discord (secrets masked).
 		WithNotify(notifier)
 	// The two know each other: the device screens ask the model for a reading

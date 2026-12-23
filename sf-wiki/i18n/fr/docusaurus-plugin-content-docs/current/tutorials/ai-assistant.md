@@ -91,6 +91,16 @@ Chaque échange est conservé : la liste de gauche est votre historique, pas cel
 - l'**exporter** en PDF ou en image, pour la garder ou l'envoyer ;
 - la **supprimer** - une par une, plusieurs d'un coup avec les cases à cocher, ou tout l'historique.
 
+## Utiliser StrongFish depuis un autre chat {#external-prompt}
+
+Sur l'écran **Coach IA**, **Prompt externe**, à côté de _Nouvelle conversation_, donne le début d'un prompt, en français ou en anglais selon la langue de l'interface (en anglais pour l'arabe). Copiez-le, collez-le dans le chat de votre choix et écrivez vos instructions à la fin : ce chat peut alors lire votre entraînement, et enregistrer une séance une fois que vous avez donné votre accord. Il n'y a ni client MCP à configurer, ni connexion IA à ajouter.
+
+Le prompt explique comment appeler le serveur [MCP](https://modelcontextprotocol.io) de StrongFish, `POST /v1/ai/mcp`, avec de simples requêtes HTTP. Le chat doit donc pouvoir en envoyer (un terminal, l'exécution de code, un outil HTTP...). Sinon, il vous donne les commandes `curl` à lancer et vous collez leurs résultats.
+
+Il contient une [clé d'API](./api.md#api-keys) nommée `sf-mcp-prompt`, valable 24 heures. **À chaque ouverture de la fenêtre, une nouvelle clé est créée et la précédente expire aussitôt** : un chat qui l'utilise encore reçoit une `401`. La clé a tous vos droits : ne collez le prompt que dans un chat de confiance. Vous pouvez la révoquer à tout moment dans _Clés d'API_.
+
+Le nom `sf-mcp-prompt` est réservé : créer une clé d'API avec ce nom renvoie une `409` (`errors.apiKeyReservedPromptName`).
+
 ## L'analyse d'une séance
 
 Ouvrez un programme assigné, ouvrez une séance : le bouton **Analyse de l'IA** se trouve sous ses séries.

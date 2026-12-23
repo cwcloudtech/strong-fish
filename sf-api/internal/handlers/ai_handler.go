@@ -74,6 +74,10 @@ type AIHandler struct {
 	notify Notifier
 	// finder replaces the store's lookups in the handler tests.
 	finder aiConnectionLookup
+	// promptKeys renews the external prompt's API key; publicURL is the API's
+	// address in that prompt (see ai_external_prompt.go).
+	promptKeys promptKeyStore
+	publicURL  string
 }
 
 func NewAIHandler(connections *store.AIStore, users *store.UserStore, audit *store.AuditStore, uiBaseURL string) *AIHandler {

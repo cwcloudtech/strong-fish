@@ -45,6 +45,7 @@ func EndpointDocs() map[string]openapi.EndpointDoc {
 		"PUT /v1/users/me":               body(updateProfilePayload{}),
 		"PUT /v1/users/me/picture":       body(updatePicturePayload{}),
 		"GET /v1/users/search":           query(p("q")),
+		"GET /v1/ai/prompt-template":     query(p("lng")),
 		"POST /v1/users/me/config/file":  body(clientConfigPayload{}),
 		"POST /v1/users/me/config/qr":    body(clientConfigPayload{}),
 		"POST /v1/users/me/api-keys/":    body(apiKeyPayload{}),

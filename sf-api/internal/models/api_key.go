@@ -1,6 +1,9 @@
 package models
 
-import "time"
+import (
+	"strings"
+	"time"
+)
 
 // ApiKey lets a member authenticate a script - or the mobile app, enrolled by
 // scanning a QR code - with the X-Api-Key header instead of a JWT. KeyHash is
@@ -38,3 +41,12 @@ const ToolKeyPrefix = "ai-agent-"
 // ToolKeyPattern is the exact shape of an assistant key's description (a SQL
 // regular expression), so a purge only ever touches keys the assistant minted.
 const ToolKeyPattern = "^ai-agent-[a-z0-9]{6}$"
+
+// PromptKeyName names the key of the external prompt (GET /v1/ai/prompt-template).
+// It is reserved: opening a new prompt expires the previous key of this name.
+const PromptKeyName = "sf-mcp-prompt"
+
+// IsPromptKeyName reports whether description is the reserved PromptKeyName.
+func IsPromptKeyName(description string) bool {
+	return strings.EqualFold(strings.TrimSpace(description), PromptKeyName)
+}

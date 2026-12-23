@@ -21,4 +21,10 @@ export function docUrl(config) {
   return config?.docUrl || DOC_FALLBACK;
 }
 
+/** The wiki's section on the external prompt; the wiki is in English and French. */
+export function externalPromptDocUrl(config, locale) {
+  const base = docUrl(config).replace(/\/+$/, "");
+  return `${base}${locale === "fr" ? "/fr" : ""}/docs/tutorials/ai-assistant#external-prompt`;
+}
+
 export default aboutUrl;

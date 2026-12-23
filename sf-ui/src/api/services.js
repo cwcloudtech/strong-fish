@@ -292,6 +292,10 @@ export const ai = {
   ask: (message, conversationId, connectionId) =>
     body(client.post("/ai/chat", { message, conversationId, connectionId })),
 
+  // The beginning of a prompt to paste in another chat. Each call creates a
+  // new 24-hour API key and expires the previous prompt's.
+  externalPrompt: (lng) => body(client.get("/ai/prompt-template", { params: { lng } })),
+
   conversations: () => body(client.get("/ai/conversations")),
   conversation: (conversationId) => body(client.get(`/ai/conversations/${conversationId}`)),
   rename: (conversationId, title) => body(client.put(`/ai/conversations/${conversationId}`, { title })),

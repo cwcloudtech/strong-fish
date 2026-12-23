@@ -731,6 +731,8 @@ func New(h Handlers, users *store.UserStore, clubs *store.ClubStore, o Options) 
 
 			// Asking the model, and the threads of what was asked.
 			r.Post("/ai/chat", h.AI.Chat)
+			// The external prompt: gives a new API key in clear, for a session only.
+			r.Get("/ai/prompt-template", h.AI.PromptTemplate)
 			// CWCloud's external-adapter interface (ai-instruct-43): the chat put
 			// behind cwcloud's contract, so it can drive this account's AI
 			// subscription as a model backend.

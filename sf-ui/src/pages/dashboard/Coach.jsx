@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "react-toastify";
-import { FiCheck, FiEdit2, FiLink, FiPlus, FiSend, FiTrash2, FiX } from "react-icons/fi";
+import { FiCheck, FiEdit2, FiLink, FiPlus, FiSend, FiTerminal, FiTrash2, FiX } from "react-icons/fi";
 
 import Markdown from "../../components/common/Markdown";
 
 import ExportMenu from "../../components/programs/ExportMenu";
 import useToastError from "../../utils/useToast";
 import AskButton from "../../components/ai/AskButton";
+import ExternalPromptModal from "../../components/ai/ExternalPromptModal";
 import ShareButtons from "../../components/common/ShareButtons";
 import { ConfirmModal } from "../../components/common/Modal";
 import NoAiSubscriptionModal from "../../components/ai/NoAiSubscriptionModal";
@@ -39,6 +40,8 @@ export default function Coach() {
   // Open when a question cannot go anywhere: the member has no subscription
   // (none of their own, none shared with them), or the API said so.
   const [noSubscription, setNoSubscription] = useState(false);
+  // Open while the member copies the prompt to paste in another chat.
+  const [externalPrompt, setExternalPrompt] = useState(false);
   // The subscriptions this member may spend, and which one the next question
   // goes through. A picker only matters to somebody with more than one - a
   // coach's key beside their own - so with one it is simply not drawn.
@@ -229,10 +232,17 @@ export default function Coach() {
           <h1>{t("ai.coachTitle")}</h1>
           <p className="sf-subtitle">{t("ai.coachSubtitle")}</p>
         </div>
-        <button type="button" className="sf-button" onClick={() => setCurrent(null)}>
-          <FiPlus /> {t("ai.newConversation")}
-        </button>
+        <div className="sf-row" style={{ flexWrap: "wrap" }}>
+          <button type="button" className="sf-button" onClick={() => setCurrent(null)}>
+            <FiPlus /> {t("ai.newConversation")}
+          </button>
+          <button type="button" className="sf-button sf-button-secondary" onClick={() => setExternalPrompt(true)}>
+            <FiTerminal /> {t("ai.externalPrompt.title")}
+          </button>
+        </div>
       </div>
+
+      {externalPrompt ? <ExternalPromptModal onClose={() => setExternalPrompt(false)} /> : null}
 
       {/* Nothing connected: the member is one click from the screen that
           fixes it, or from a CWCloud account to subscribe with. */}
