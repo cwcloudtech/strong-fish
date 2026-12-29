@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -33,6 +34,22 @@ type ServerErrorReporter interface {
 	ReportServerError(detail string)
 }
 
+// UnmatchedRoute is the metrics' route of the requests no route serves (bots
+// trying addresses). Their path is only in the logs and traces: as a label,
+// each one would be a new series kept forever, and one that is not UTF-8 made
+// the whole metrics page answer 500.
+const UnmatchedRoute = "unmatched"
+
+// metricMethod keeps the metrics' methods to the known ones (a client can send
+// any word as a method, and each would be a series).
+func metricMethod(m string) string {
+	switch m {
+	case http.MethodGet, http.MethodHead, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete, http.MethodOptions, http.MethodConnect, http.MethodTrace:
+		return m
+	}
+	return "OTHER"
+}
+
 // Instrument opens a span for every request, logs one line for it, and reports
 // it to observe.
 //
@@ -45,17 +62,18 @@ func Instrument(tracer trace.Tracer, logger *slog.Logger, observe EndpointObserv
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			start := time.Now()
-			ctx, span := tracer.Start(r.Context(), r.Method+" "+r.URL.Path, trace.WithSpanKind(trace.SpanKindServer))
+			ctx, span := tracer.Start(r.Context(), r.Method+" "+strings.ToValidUTF8(r.URL.Path, "\uFFFD"), trace.WithSpanKind(trace.SpanKindServer))
 			defer span.End()
 
 			recorder := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
 			next.ServeHTTP(recorder, r.WithContext(ctx))
 			duration := time.Since(start)
 
-			route := r.URL.Path
+			// the raw path is the visitor's: bots send bytes that are not UTF-8
+			route, matched := strings.ToValidUTF8(r.URL.Path, "\uFFFD"), false
 			if routeCtx := chi.RouteContext(r.Context()); routeCtx != nil {
 				if pattern := routeCtx.RoutePattern(); utils.IsNotBlank(pattern) {
-					route = pattern
+					route, matched = pattern, true
 				}
 			}
 
@@ -75,7 +93,11 @@ func Instrument(tracer trace.Tracer, logger *slog.Logger, observe EndpointObserv
 			logRequest(ctx, logger, r.Method, route, recorder.status, duration)
 
 			if observe != nil {
-				observe(route, r.Method, recorder.status, duration)
+				label := UnmatchedRoute
+				if matched {
+					label = route
+				}
+				observe(label, metricMethod(r.Method), recorder.status, duration)
 			}
 			if onError != nil && recorder.status >= http.StatusInternalServerError {
 				onError(r.Method, route, recorder.status, CIDFromContext(ctx), recorder.serverError)
