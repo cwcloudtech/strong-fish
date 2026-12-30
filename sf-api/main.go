@@ -106,12 +106,12 @@ func main() {
 	// The same function enriches a first-seen visit and tags a Discord notice.
 	enricher := geo.New(cfg.IpinfoToken).Enrich
 
-	// Discord notifications for the API's own events (sign-in/out, finished
+	// Discord and Slack notifications for the API's own events (sign-in/out, finished
 	// sessions, new posts). Left nil when no webhook is configured, which the
 	// handlers treat as "don't announce".
 	var notifier handlers.Notifier
-	if d := notify.NewDiscord(cfg.DiscordToken, enricher); d != nil {
-		notifier = d
+	if w := notify.New(cfg.DiscordToken, cfg.SlackToken, enricher); w != nil {
+		notifier = w
 	}
 
 	// Raise a Discord [ERROR] alert on every 5xx response, best-effort and async so

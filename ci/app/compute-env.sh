@@ -25,6 +25,8 @@ export SF_AI_TOOL_KEY_TTL_HOURS="${SF_AI_TOOL_KEY_TTL_HOURS:-2}"
 # ci/common/notif.sh posts deploy notices with - under the name the API reads
 # (DISCORD_TOKEN, matching ~/uprodit). deploy.sh writes it into .env.sf.api.
 export DISCORD_TOKEN="${DISCORD_TOKEN_PUBLIC:-}"
+# The same for Slack (optional): with both, each notice goes to both.
+export SLACK_TOKEN="${SLACK_TOKEN_PUBLIC:-}"
 
 echo "VERSION=${VERSION}" > .env.ci
 echo "VERSION_SHA=${VERSION_SHA}" >> .env.ci

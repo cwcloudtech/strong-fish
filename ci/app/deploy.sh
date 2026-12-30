@@ -18,6 +18,7 @@ echo "JWT_SECRET=${JWT_SECRET}" > .env.sf.api
 # explicitly rather than swept up by the grep below. compute-env.sh maps it
 # from the runner's DISCORD_TOKEN_PUBLIC.
 echo "DISCORD_TOKEN=${DISCORD_TOKEN}" >> .env.sf.api
+echo "SLACK_TOKEN=${SLACK_TOKEN}" >> .env.sf.api
 env|grep -E "^(SF|CWCLOUD)_[A-Z0-9_]*="|while read -r line; do
   echo "${line}" >> .env.sf.api
 done

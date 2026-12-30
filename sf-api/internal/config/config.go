@@ -127,6 +127,9 @@ type Config struct {
 	// "changeit" disables them. Mapped from the runner's DISCORD_TOKEN_PUBLIC in
 	// ci/app/compute-env.sh - the same webhook the deploy notice uses.
 	DiscordToken string
+	// SlackToken is the T.../B.../... of a Slack incoming webhook, independent of
+	// Discord: with both, each notice goes to both. Same way to disable it.
+	SlackToken string
 }
 
 const (
@@ -320,6 +323,7 @@ func Load() Config {
 			utils.GetEnv("SF_CWCLOUD_CONSOLE_URL", "https://console.cwcloud.tech"), "/"),
 		IpinfoToken:  os.Getenv("SF_IPINFO_TOKEN"),
 		DiscordToken: os.Getenv("DISCORD_TOKEN"),
+		SlackToken:   os.Getenv("SLACK_TOKEN"),
 	}
 }
 

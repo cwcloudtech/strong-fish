@@ -1,11 +1,11 @@
-// Package notify announces events to a Discord channel through an incoming
-// webhook. It is the outward half of the IP feature: a sign-in, a sign-out, a
+// Package notify announces events to a Discord and to a Slack channel through
+// their incoming webhooks. It is the outward half of the IP feature: a sign-in, a sign-out, a
 // finished session or a new post, each posted with who did it and - resolved on
 // the spot from the address - where they did it from.
 //
-// It posts to the webhook's Slack-compatible endpoint
-// (https://discord.com/api/webhooks/{token}/slack), the same shape the CI
-// deploy notification uses, so one DISCORD_TOKEN drives both. Everything here
+// Both take the messages of Slack (Discord on its Slack-compatible endpoint,
+// https://discord.com/api/webhooks/{token}/slack) and are independent: with a
+// DISCORD_TOKEN and a SLACK_TOKEN, each event goes to both. Everything here
 // is best-effort: a webhook that is slow or down must never be felt by the
 // member whose action triggered the message, so the caller runs Notify on its
 // own goroutine and Notify itself never returns an error to surface.
@@ -22,13 +22,18 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 )
 
-// webhookTpl turns a DISCORD_TOKEN into the Slack-compatible webhook URL. The
-// token is the "{id}/{token}" segment Discord issues; the /slack suffix is what
-// makes the endpoint accept a Slack attachment payload.
-const webhookTpl = "https://discord.com/api/webhooks/%s/slack"
+const (
+	discordWebhooks = "https://discord.com/api/webhooks/"
+	slackWebhooks   = "https://hooks.slack.com/services/"
+)
+
+// slackEscape keeps the text of a member from being read as a mention or a
+// link: "<!channel>" would ping everyone.
+var slackEscape = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;")
 
 // limitSize caps a plain-text message: Discord truncates long messages, so this
 // matches ~/uprodit's AlertService.LIMIT_SIZE.
@@ -43,26 +48,43 @@ const disabledToken = "changeit"
 // without this package importing either.
 type Enricher func(ctx context.Context, ip string) (map[string]string, error)
 
-// Discord posts to one incoming webhook's Slack endpoint.
-type Discord struct {
-	url    string
+// Webhooks posts each event to every webhook that has a token.
+type Webhooks struct {
+	all    []webhook
 	enrich Enricher
 	http   *http.Client
 }
 
-// NewDiscord builds a notifier from a DISCORD_TOKEN. It returns nil for a blank
-// or placeholder token so main can leave the handlers' notifier unset - the
-// no-op case - rather than wire a sender with nowhere to send.
-func NewDiscord(token string, enrich Enricher) *Discord {
-	token = strings.TrimSpace(token)
-	if token == "" || token == disabledToken {
+type webhook struct {
+	name, url string
+	escape    *strings.Replacer
+}
+
+// New builds a notifier from the tokens of the webhooks, or their whole
+// addresses: {id}/{token} for Discord (DISCORD_TOKEN), T.../B.../... for Slack
+// (SLACK_TOKEN). It returns nil when both are blank or a placeholder, so main can
+// leave the handlers' notifier unset - the no-op case - rather than wire a
+// sender with nowhere to send.
+func New(discordToken, slackToken string, enrich Enricher) *Webhooks {
+	w := &Webhooks{enrich: enrich, http: &http.Client{Timeout: 5 * time.Second}}
+	if token := clean(discordToken, discordWebhooks); token != "" {
+		w.all = append(w.all, webhook{name: "discord", url: discordWebhooks + token + "/slack", escape: strings.NewReplacer()})
+	}
+	if token := clean(slackToken, slackWebhooks); token != "" {
+		w.all = append(w.all, webhook{name: "slack", url: slackWebhooks + token, escape: slackEscape})
+	}
+	if len(w.all) == 0 {
 		return nil
 	}
-	return &Discord{
-		url:    fmt.Sprintf(webhookTpl, token),
-		enrich: enrich,
-		http:   &http.Client{Timeout: 5 * time.Second},
+	return w
+}
+
+func clean(token, webhooks string) string {
+	token = strings.Trim(strings.TrimPrefix(strings.TrimSpace(token), webhooks), "/")
+	if strings.Contains(token, disabledToken) {
+		return ""
 	}
+	return token
 }
 
 // infoBlue is the attachment colour for every notice - the "info" blue
@@ -70,7 +92,7 @@ func NewDiscord(token string, enrich Enricher) *Discord {
 // one family.
 const infoBlue = "#95C8F3"
 
-// slackMessage is the Slack-compatible payload the /slack endpoint accepts.
+// slackMessage is the payload both webhooks accept.
 // Everything is sent as a coloured attachment, so Text is unused here.
 type slackMessage struct {
 	Username    string            `json:"username,omitempty"`
@@ -92,55 +114,65 @@ type slackField struct {
 	Short bool   `json:"short"`
 }
 
-// Enabled reports whether the transport will actually call Discord (a real
-// token was configured). Callers may also just nil-check the Notifier.
-func (d *Discord) Enabled() bool { return d != nil }
-
 // Notify resolves the address's geolocation and posts the event as a rich
 // attachment (the sign-in-with-geo cards). Synchronous by design - the caller
 // owns the goroutine.
-func (d *Discord) Notify(ctx context.Context, event, member, email, ip string) {
+func (w *Webhooks) Notify(ctx context.Context, event, member, email, ip string) {
 	var geo map[string]string
-	if d.enrich != nil && ip != "" {
-		if info, err := d.enrich(ctx, ip); err == nil {
+	if w.enrich != nil && ip != "" {
+		if info, err := w.enrich(ctx, ip); err == nil {
 			geo = info
 		}
 	}
 
-	payload := slackMessage{
-		Username: "StrongFish",
-		Attachments: []slackAttachment{{
-			Color:  infoBlue,
-			Title:  event,
-			TS:     time.Now().UTC().Unix(),
-			Fields: fieldsFor(member, email, ip, geo),
-		}},
-	}
-	body, err := json.Marshal(payload)
-	if err != nil {
-		return
-	}
-	_ = d.post(ctx, body)
+	w.send(ctx, slackAttachment{
+		Title:  event,
+		TS:     time.Now().UTC().Unix(),
+		Fields: fieldsFor(member, email, ip, geo),
+	})
 }
 
 // NotifyText posts a notice as a coloured attachment, the shape
 // ~/comwork-cloud-api uses: the "[TAG] :emoji:" prefix becomes the attachment
 // title ("TAG :emoji:") and the rest becomes the body. Truncated to the Discord
 // limit. Synchronous; the caller owns the goroutine.
-func (d *Discord) NotifyText(ctx context.Context, text string) {
+func (w *Webhooks) NotifyText(ctx context.Context, text string) {
 	if len(text) > limitSize {
 		text = text[:limitSize]
 	}
 	title, body := splitNotice(text)
-	payload := slackMessage{
-		Username:    "StrongFish",
-		Attachments: []slackAttachment{{Color: infoBlue, Title: title, Text: body}},
+	w.send(ctx, slackAttachment{Title: title, Text: body})
+}
+
+// send posts the attachment to every webhook at once: one that is slow or down
+// neither stops nor delays the others.
+func (w *Webhooks) send(ctx context.Context, a slackAttachment) {
+	var wg sync.WaitGroup
+	for _, hook := range w.all {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			raw, err := json.Marshal(slackMessage{Username: "StrongFish", Attachments: []slackAttachment{hook.escaped(a)}})
+			if err != nil {
+				return
+			}
+			_ = w.post(ctx, hook, raw)
+		}()
 	}
-	raw, err := json.Marshal(payload)
-	if err != nil {
-		return
+	wg.Wait()
+}
+
+// escaped is the attachment as this webhook wants it, in the colour of the
+// notices.
+func (h webhook) escaped(a slackAttachment) slackAttachment {
+	a.Color, a.Title, a.Text = infoBlue, h.escape.Replace(a.Title), h.escape.Replace(a.Text)
+	fields := make([]slackField, len(a.Fields))
+	for i, f := range a.Fields {
+		f.Value = h.escape.Replace(f.Value)
+		fields[i] = f
 	}
-	_ = d.post(ctx, raw)
+	a.Fields = fields
+	return a
 }
 
 // splitNotice turns a "[TAG] :emoji: rest" line into an attachment title
@@ -167,28 +199,28 @@ func splitNotice(text string) (title, body string) {
 	return tag, rest
 }
 
-// post sends one webhook body and - like ~/uprodit - always logs Discord's
-// answer (status + body; the Slack-format endpoint usually replies 200 "ok" or
+// post sends one webhook body and - like ~/uprodit - always logs the
+// webhook's answer (status + body; Discord and Slack usually reply 200 "ok", or
 // 204 empty). The URL carries the secret token, so it is never logged.
-func (d *Discord) post(ctx context.Context, body []byte) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, d.url, bytes.NewReader(body))
+func (w *Webhooks) post(ctx context.Context, hook webhook, body []byte) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, hook.url, bytes.NewReader(body))
 	if err != nil {
-		return errors.New("invalid webhook token")
+		return fmt.Errorf("invalid %s webhook token", hook.name)
 	}
 	req.Header.Set("Content-Type", "application/json")
-	resp, err := d.http.Do(req)
+	resp, err := w.http.Do(req)
 	if err != nil {
 		err = withoutURL(err)
-		slog.ErrorContext(ctx, "discord webhook transport error", "error", err)
+		slog.ErrorContext(ctx, "webhook transport error", "webhook", hook.name, "error", err)
 		return err
 	}
 	defer resp.Body.Close()
 	answer, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		slog.ErrorContext(ctx, "discord webhook response", "status", resp.StatusCode, "body", string(answer))
-		return fmt.Errorf("discord webhook responded %d", resp.StatusCode)
+		slog.ErrorContext(ctx, "webhook response", "webhook", hook.name, "status", resp.StatusCode, "body", string(answer))
+		return fmt.Errorf("%s webhook responded %d", hook.name, resp.StatusCode)
 	}
-	slog.InfoContext(ctx, "discord webhook response", "status", resp.StatusCode, "body", string(answer))
+	slog.InfoContext(ctx, "webhook response", "webhook", hook.name, "status", resp.StatusCode, "body", string(answer))
 	return nil
 }
 
