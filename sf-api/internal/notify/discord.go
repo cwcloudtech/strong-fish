@@ -15,10 +15,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 )
@@ -171,11 +173,12 @@ func splitNotice(text string) (title, body string) {
 func (d *Discord) post(ctx context.Context, body []byte) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, d.url, bytes.NewReader(body))
 	if err != nil {
-		return err
+		return errors.New("invalid webhook token")
 	}
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := d.http.Do(req)
 	if err != nil {
+		err = withoutURL(err)
 		slog.ErrorContext(ctx, "discord webhook transport error", "error", err)
 		return err
 	}
@@ -254,4 +257,14 @@ func orDash(s string) string {
 		return "—"
 	}
 	return s
+}
+
+// withoutURL keeps the cause of an error of net/http: its message quotes the
+// URL of the webhook, which carries the secret token.
+func withoutURL(err error) error {
+	var u *url.Error
+	if errors.As(err, &u) {
+		return u.Err
+	}
+	return err
 }
